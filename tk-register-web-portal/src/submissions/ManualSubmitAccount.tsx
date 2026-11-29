@@ -12,6 +12,7 @@ import { APIError, errorMessage, request, type User } from '../api';
 import { ErrorNotice, Loading, PasswordField } from '../ui';
 import type { SubmissionDetail, Vendor } from './types';
 import Select from './Select';
+import PlanSelectionNotice from './PlanSelectionNotice';
 import {
   AuthFieldError,
   emptyDraft,
@@ -353,6 +354,7 @@ export default function ManualSubmitAccount({
                 <div className='field'>
                   <Select
                     {...selectAttrs('plan')}
+                    describedBy={errors.plan ? 'error-plan submit-plan-help' : 'submit-plan-help'}
                     label={t('Plan')}
                     required
                     options={plans.map((plan) => ({ value: plan, label: plan }))}
@@ -368,6 +370,7 @@ export default function ManualSubmitAccount({
                   />
                   {fieldError('register_location')}
                 </div>
+                <PlanSelectionNotice id='submit-plan-help' />
                 <div className='field full-width auth-json-field'>
                   <div className='field-heading'>
                     <label htmlFor='submit-auth_json'>Auth JSON</label>

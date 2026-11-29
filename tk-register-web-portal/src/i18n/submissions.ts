@@ -106,6 +106,8 @@ export const submissionMessages: Record<string, string> = {
   "Copy remote account ID": "复制上游账号 ID",
   "Not assigned": "尚未分配",
   "Plan": "套餐",
+  "Note:": "注意：",
+  "Select the plan that matches your Claude account’s current subscription. Check it before submitting.": "请按 Claude 账号当前实际套餐选择，确认一致后再提交。",
   "Registration date": "注册日期",
   "Registration location": "注册地区",
   "Plan start date": "套餐开始日期",

@@ -5,6 +5,7 @@ import { APIError, displayError, errorMessage, request, type DisplayError, type 
 import { ErrorNotice, Loading, PasswordField } from '../ui';
 import AuthorizationErrorDetails from '../AuthorizationErrorDetails';
 import Select from './Select';
+import PlanSelectionNotice from './PlanSelectionNotice';
 import type { SubmissionDetail, Vendor } from './types';
 import { AuthFieldError, MAX_AUTH_BYTES, parseAuthJSON, paymentMethods, plans, registrationLocations, submissionParameters, validateDraft, type AccountDraft } from './validation';
 import { authEditorValue, automaticDraft, completionPatch, emailDiffers, flowMetadata, importAccountOptions, parseImportDocument, proxyTestFailure, readFlowMetadata, readProxyCheck, submissionPassword, validateProxy, type CredentialFlow, type CredentialGoal, type CredentialMethod, type ProxyCheck } from './credential-flow';
@@ -286,7 +287,7 @@ export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, o
     const issue = settingsErrors[key];
     return issue ? <p className='field-error'>{issue instanceof AuthFieldError ? issue.localizedMessage : translateMessage(issue)}</p> : null;
   }
-  const select = (key: keyof AccountDraft, label: string, options: readonly { value: string; label: string }[]) => <div className='field'><Select id={`auto-${key}`} label={label} value={draft[key]} onChange={value => update(key, value)} options={options} disabled={locked} invalid={Boolean(settingsErrors[key])} />{fieldError(key)}</div>;
+  const select = (key: keyof AccountDraft, label: string, options: readonly { value: string; label: string }[]) => <div className='field'><Select id={`auto-${key}`} label={label} value={draft[key]} onChange={value => update(key, value)} options={options} disabled={locked} invalid={Boolean(settingsErrors[key])} describedBy={key === 'plan' ? 'auto-plan-help' : undefined} />{fieldError(key)}</div>;
   const exitIP = flow?.proxy_check?.ip || flow?.proxy_check?.exit_ip;
 
   return <div className='authorize-submit'>
@@ -312,12 +313,17 @@ export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, o
           <div className='authorize-settings-body'>
             {vendors && <div className='form-grid'><Select id='auto-vendor' label={t('Vendor')} value={vendorID} options={vendors.map(item => ({ value: item.id, label: item.name }))} disabled={locked || hasCredentials} onChange={value => { setVendorID(value); setProtocolID(vendors.find(item => item.id === value)?.protocols.find(item => item.operation === 'push')?.version_id || ''); }} /><Select id='auto-protocol' label={t('Protocol')} value={protocolID} options={protocols.map(item => ({ value: item.version_id, label: `${item.name} · v${item.version}` }))} disabled={locked || hasCredentials} onChange={setProtocolID} /></div>}
             <div><PasswordField {...attrs('password')} label={t('Submission password')} autoComplete='new-password' placeholder={t('Leave blank to generate a 24-character password')} /><p className='field-help'>{t('Used in the submission. Your Claude login password is not changed.')}</p>{fieldError('password')}</div>
-            <div className='form-grid'>{select('plan', t('Plan'), plans.map(value => ({ value, label: value === plans[0] ? 'Claude Max 20x' : value === plans[1] ? 'Claude Max 5x' : 'Claude Team Premium' })))}{select('register_location', t('Registration location'), registrationLocations.map(({ value, label }) => ({ value, label: t(label) })))}</div>
+            <div className='form-grid'>
+              {select('plan', t('Plan'), plans.map(value => ({ value, label: value === plans[0] ? 'Claude Max 20x' : value === plans[1] ? 'Claude Max 5x' : 'Claude Team Premium' })))}
+              {select('register_location', t('Registration location'), registrationLocations.map(({ value, label }) => ({ value, label: t(label) })))}
+              {settingsOpen && <PlanSelectionNotice id='auto-plan-help' />}
+            </div>
             <div className='form-grid date-grid'>{([['register_time', t('Registration date')], ['plan_start_time', t('Plan start date')], ['plan_end_time', t('Plan end date')]] as const).map(([key, label]) => <div className='field' key={key}><label htmlFor={`auto-${key}`}>{label}</label><input {...attrs(key)} type='date' />{fieldError(key)}</div>)}</div>
             <h3>{t('Additional details')}</h3>
             <div className='form-grid'>{select('payment_method', t('Payment method'), [{ value: '', label: t('Not specified') }, ...paymentMethods.map(value => ({ value, label: t(paymentLabels[value]) }))])}{select('register_device', t('Registration device'), ['', 'Mac', 'Windows', 'Linux'].map(value => ({ value, label: value || t('Not specified') })))}<div className='field'><label htmlFor='auto-balance'>{t('Remaining balance (%)')}</label><input {...attrs('balance')} inputMode='decimal' />{fieldError('balance')}</div><div className='field'><label htmlFor='auto-recharge_time'>{t('Recharge date')}</label><input {...attrs('recharge_time')} type='date' />{fieldError('recharge_time')}</div>{select('warranty_period', t('Warranty period'), ['', '1', '7', '30'].map(value => ({ value, label: value ? t(value === '1' ? '{{count}} day' : '{{count}} days', { count: Number(value) }) : t('Not specified') })))}{select('tags', t('Tag'), ['', '速刷', '慢蒸'].map(value => ({ value, label: value || t('Not specified') })))}<div className='field full-width'><label htmlFor='auto-remark'>{t('Remark')}</label><textarea {...attrs('remark')} rows={2} placeholder={t('Optional notes')} /></div></div>
           </div>
         </details>
+        {!settingsOpen && <PlanSelectionNotice id='auto-plan-help' />}
       </section>
       {!finished && !hasCredentials && <section className='authorize-section'>
         <div className='section-heading'><div><h2>{t('Authorization')}</h2><p className='field-help'>{goal === 'submit' ? t('After authorization, your account is submitted automatically.') : t('Generate credentials without submitting the account.')}</p></div></div>

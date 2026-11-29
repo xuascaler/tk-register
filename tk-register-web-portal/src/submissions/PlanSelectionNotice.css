@@ -1,0 +1,29 @@
+.plan-selection-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #f1dfbd;
+  border-radius: 7px;
+  background: #fff8eb;
+  color: #885a19;
+}
+.plan-selection-notice > svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+.plan-selection-notice > p {
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plan-selection-notice strong { font-weight: 600; }
+.form-grid > .plan-selection-notice {
+  grid-column: 1 / -1;
+  margin-top: -6px;
+}
