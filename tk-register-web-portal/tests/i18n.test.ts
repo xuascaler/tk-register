@@ -43,6 +43,23 @@ test('known error codes survive wording changes and unmapped errors keep their E
   assert.equal(localizedError(known), known.message);
 });
 
+test('submission date order errors are available in both languages for forms and API responses', () => {
+  for (const [message, chinese] of [
+    ['Registration date must be on or before the plan start date.', '注册日期必须早于或等于套餐开始日期。'],
+    ['Plan end date must be after the plan start date.', '套餐结束日期必须晚于套餐开始日期。'],
+  ]) {
+    const error = new APIError(message, 400, 'INVALID_PARAMETERS');
+    try {
+      setLanguage('zh-CN');
+      assert.equal(translateMessage(message), chinese);
+      assert.equal(localizedError(error), chinese);
+      setLanguage('en-US');
+      assert.equal(translateMessage(message), message);
+      assert.equal(localizedError(error), message);
+    } finally { setLanguage('en-US'); }
+  }
+});
+
 test('Claude session freshness error preserves the English provider text in both languages', () => {
   const message = 'Session is not fresh enough to grant elevated access. Sign in again to continue.';
   const error = displayError(new APIError(message, 502, 'AUTHORIZATION_SESSION_NOT_FRESH'));

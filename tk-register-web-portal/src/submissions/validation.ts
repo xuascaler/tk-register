@@ -164,11 +164,17 @@ export function validateDraft(draft: AccountDraft) {
   ] as const)
     if (!validDate(draft[key])) errors[key] = 'Choose a valid date.';
   if (
+    validDate(draft.register_time) &&
+    validDate(draft.plan_start_time) &&
+    draft.register_time > draft.plan_start_time
+  )
+    errors.register_time = 'Registration date must be on or before the plan start date.';
+  if (
     validDate(draft.plan_start_time) &&
     validDate(draft.plan_end_time) &&
-    draft.plan_end_time < draft.plan_start_time
+    draft.plan_end_time <= draft.plan_start_time
   )
-    errors.plan_end_time = 'End date must be on or after the start date.';
+    errors.plan_end_time = 'Plan end date must be after the plan start date.';
   if (draft.recharge_time && !validDate(draft.recharge_time))
     errors.recharge_time = 'Choose a valid date.';
   if (

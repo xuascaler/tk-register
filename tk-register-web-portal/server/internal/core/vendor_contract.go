@@ -139,8 +139,11 @@ func ValidateSubmissionInput(input map[string]any) (map[string]any, map[string]a
 			return invalid("Use YYYY-MM-DD for account dates.")
 		}
 	}
-	if out["plan_end_time"].(string) < out["plan_start_time"].(string) {
-		return invalid("The plan end date must not be before its start date.")
+	if out["register_time"].(string) > out["plan_start_time"].(string) {
+		return invalid("Registration date must be on or before the plan start date.")
+	}
+	if out["plan_end_time"].(string) <= out["plan_start_time"].(string) {
+		return invalid("Plan end date must be after the plan start date.")
 	}
 	authRaw, present := input["auth_json"]
 	if !present {

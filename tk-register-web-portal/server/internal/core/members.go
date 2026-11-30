@@ -155,61 +155,11 @@ func (s *Store) LinkExistingMember(ctx context.Context, actorID, actorVersion, t
 		if err != nil {
 			return err
 		}
-		var ancestors, descendants []UserHierarchy
-		if err := tx.Where("descendant_user_id = ?", actorID).Find(&ancestors).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("ancestor_user_id = ?", target.ID).Find(&descendants).Error; err != nil {
-			return err
-		}
-		if len(ancestors) == 0 || len(descendants) == 0 {
-			return errors.New("user hierarchy is unavailable")
-		}
-		result := tx.Model(&User{}).Where("id = ? AND parent_user_id IS NULL AND membership_version = ?", target.ID, membershipVersion).
-			Updates(map[string]any{"parent_user_id": actorID, "membership_version": gorm.Expr("membership_version + 1")})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return vendorError(409, "MEMBER_CHANGED", "This user's membership changed. Refresh the member list.")
-		}
-		// Batch the cross-product to keep memory and SQL parameter usage bounded.
-		links := make([]UserHierarchy, 0, 200)
-		flush := func() error {
-			if len(links) == 0 {
-				return nil
-			}
-			if err := tx.Omit("AncestorUser", "DescendantUser", "SourceUser").Create(&links).Error; err != nil {
-				return err
-			}
-			links = links[:0]
-			return nil
-		}
-		for _, ancestor := range ancestors {
-			source := ancestor.SourceUserID
-			if ancestor.Depth == 0 {
-				id := target.ID
-				source = &id
-			}
-			for _, descendant := range descendants {
-				links = append(links, UserHierarchy{AncestorUserID: ancestor.AncestorUserID, DescendantUserID: descendant.DescendantUserID, SourceUserID: source, Depth: ancestor.Depth + 1 + descendant.Depth})
-				if len(links) == 200 {
-					if err := flush(); err != nil {
-						return err
-					}
-				}
-			}
-		}
-		if err := flush(); err != nil {
-			return err
-		}
-		if err := tx.Omit("Actor", "Target").Create(&MemberLinkAudit{ActorID: actorID, ParentUserID: &actorID, TargetID: target.ID, Action: "link"}).Error; err != nil {
-			return err
-		}
-		if err := invalidateMemberVisibility(tx, actor.ID); err != nil {
+		if err := attachMemberSubtree(tx, actorID, actorID, target); err != nil {
 			return err
 		}
 		out = adminUser(*target)
+		out.Parent = &AdminOwner{ID: idString(actor.ID), Email: actor.Email}
 		return nil
 	})
 	return out, err
@@ -403,4 +353,66 @@ func (s *Store) VisibleSubmissionDetail(ctx context.Context, viewerID, id uint64
 		err = s.decorateVisibleSubmission(ctx, viewerID, row.UserID, &out.Submission)
 	}
 	return out, err
+}
+
+// attachMemberSubtree requires the user-access guard and validated, locked users.
+// Preserve the child's subtree, publish closure paths, audit and invalidate viewers atomically.
+func attachMemberSubtree(tx *gorm.DB, actorID, parentID uint64, target *User) error {
+	var ancestors, descendants []UserHierarchy
+	if err := tx.Where("descendant_user_id = ?", parentID).Find(&ancestors).Error; err != nil {
+		return err
+	}
+	if err := tx.Where("ancestor_user_id = ?", target.ID).Find(&descendants).Error; err != nil {
+		return err
+	}
+	if len(ancestors) == 0 || len(descendants) == 0 {
+		return errors.New("user hierarchy is unavailable")
+	}
+	result := tx.Model(&User{}).Where("id = ? AND parent_user_id IS NULL AND membership_version = ?", target.ID, target.MembershipVersion).
+		Updates(map[string]any{"parent_user_id": parentID, "membership_version": gorm.Expr("membership_version + 1")})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return vendorError(409, "MEMBER_CHANGED", "This user's membership changed. Refresh the member list.")
+	}
+	// Batch the cross-product to keep memory and SQL parameter usage bounded.
+	links := make([]UserHierarchy, 0, 200)
+	flush := func() error {
+		if len(links) == 0 {
+			return nil
+		}
+		if err := tx.Omit("AncestorUser", "DescendantUser", "SourceUser").Create(&links).Error; err != nil {
+			return err
+		}
+		links = links[:0]
+		return nil
+	}
+	for _, ancestor := range ancestors {
+		source := ancestor.SourceUserID
+		if ancestor.Depth == 0 {
+			id := target.ID
+			source = &id
+		}
+		for _, descendant := range descendants {
+			links = append(links, UserHierarchy{AncestorUserID: ancestor.AncestorUserID, DescendantUserID: descendant.DescendantUserID, SourceUserID: source, Depth: ancestor.Depth + 1 + descendant.Depth})
+			if len(links) == 200 {
+				if err := flush(); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return err
+	}
+	if err := tx.Omit("Actor", "Target").Create(&MemberLinkAudit{ActorID: actorID, ParentUserID: &parentID, TargetID: target.ID, Action: "link"}).Error; err != nil {
+		return err
+	}
+	if err := invalidateMemberVisibility(tx, parentID); err != nil {
+		return err
+	}
+	target.ParentUserID = &parentID
+	target.MembershipVersion++
+	return nil
 }

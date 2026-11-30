@@ -119,9 +119,9 @@ export const submissionFields: FieldDefinition[] = [
   { name: 'password', type: 'string', required: true, description: 'The submitted account’s password, not your TK Register password. Nonempty; maximum 1,024 UTF-8 bytes.' },
   { name: 'auth_json', type: 'object | string', required: true, description: 'An authentication JSON object, or a string containing that object’s JSON. Maximum 2 MiB. All 13 fields listed below are required.' },
   { name: 'register_location', type: 'string', required: true, description: 'US (United States), MY (Malaysia), ID (Indonesia), SG (Singapore), or PH (Philippines).' },
-  { name: 'register_time', type: 'string', required: true, description: 'Registration date as a valid calendar date in YYYY-MM-DD format.' },
-  { name: 'plan_start_time', type: 'string', required: true, description: 'Plan start date in YYYY-MM-DD format.' },
-  { name: 'plan_end_time', type: 'string', required: true, description: 'Plan end date in YYYY-MM-DD format, on or after plan_start_time.' },
+  { name: 'register_time', type: 'string', required: true, description: 'Registration date in YYYY-MM-DD format, on or before plan_start_time.' },
+  { name: 'plan_start_time', type: 'string', required: true, description: 'Plan start date in YYYY-MM-DD format, on or after register_time and strictly before plan_end_time.' },
+  { name: 'plan_end_time', type: 'string', required: true, description: 'Plan end date in YYYY-MM-DD format, strictly after plan_start_time.' },
 ];
 
 export const authJSONUpdateFields: FieldDefinition[] = [

@@ -123,6 +123,28 @@ test('submission dates, whitespace, optional enumerations and percentage are val
       .register_location,
   );
 });
+test('submission allows registration on plan start but requires plan end to be later', () => {
+  for (const register_time of ['2026-10-25', '2026-11-24']) {
+    assert.deepEqual(validateDraft({ ...validDraft(), register_time }), {
+      register_time: 'Registration date must be on or before the plan start date.',
+    });
+  }
+  for (const plan_end_time of ['2026-10-24', '2026-10-23']) {
+    assert.deepEqual(validateDraft({ ...validDraft(), plan_end_time }), {
+      plan_end_time: 'Plan end date must be after the plan start date.',
+    });
+  }
+  for (const [register_time, plan_start_time, plan_end_time] of [
+    ['2026-12-28', '2026-12-29', '2026-12-30'],
+    ['2026-12-29', '2026-12-29', '2026-12-30'],
+    ['2024-02-28', '2024-02-29', '2024-03-01'],
+    ['2026-12-31', '2027-01-01', '2027-01-02'],
+  ]) assert.deepEqual(validateDraft({ ...validDraft(), register_time, plan_start_time, plan_end_time }), {});
+  assert.deepEqual(validateDraft({ ...validDraft(), register_time: '2026-02-30' }), {
+    register_time: 'Choose a valid date.',
+  });
+});
+
 test('registration locations accept all five supported countries and preserve the country code', () => {
   assert.deepEqual(registrationLocations, [
     { value: 'US', label: 'United States' },

@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { Check, Plus, ShieldPlus, ShieldCheck, Unlink, UserMinus, UserPlus, X } from 'lucide-react';
+import { Check, GitBranch, Plus, ShieldPlus, ShieldCheck, Unlink, UserMinus, UserPlus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { errorMessage, request, type User } from '../api';
 import { dateTime, Empty, StateBadge } from '../submissions/shared';
@@ -8,6 +8,7 @@ import { ListToolbar, Pagination, useListFilters } from './shared';
 import type { AdminUser, Page } from './types';
 import CreateUserDialog from './CreateUserDialog';
 import UnlinkUserParentDialog from './UnlinkUserParentDialog';
+import LinkUserParentDialog from './LinkUserParentDialog';
 
 type RoleAction = 'admin' | 'member' | 'super_admin';
 
@@ -85,6 +86,7 @@ export default function Users({ currentUser, registrationEnabled }: { currentUse
   const [notice, setNotice] = useState<{ message: string; email: string } | null>(null);
   const [role, setRole] = useState<RoleAction | null>(null);
   const [creating, setCreating] = useState(false);
+  const [linking, setLinking] = useState(false);
   const [unlinking, setUnlinking] = useState<AdminUser | null>(null);
   const [createdId, setCreatedId] = useState<string | null>(null);
   const registrationDeadlines = useRef<Record<string, number>>({});
@@ -111,6 +113,12 @@ export default function Users({ currentUser, registrationEnabled }: { currentUse
     filters.resetSearch();
     filters.refresh();
   }
+  function linked(user: AdminUser) {
+    setLinking(false);
+    setList(current => current && { ...current, items: current.items.map(item => item.id === user.id ? user : item) });
+    setNotice({ message: 'Parent linked for {{email}}. Related overviews are updating.', email: user.email });
+    filters.refresh();
+  }
   function unlinked(user: AdminUser) {
     setUnlinking(null);
     setList(current => current && { ...current, items: current.items.map(item => item.id === user.id ? user : item) });
@@ -118,8 +126,8 @@ export default function Users({ currentUser, registrationEnabled }: { currentUse
     filters.refresh();
   }
   return <div className='admin-users'>
-    <div className='section-heading admin-users-heading'><div><h2>{t("Users")}</h2><p className='muted small'>{t("Create accounts and manage administrator access.")}</p></div>
-      <div className='admin-role-actions'><button className='button primary admin-create-trigger' disabled={!registrationEnabled} aria-describedby={!registrationEnabled ? 'admin-registration-disabled' : undefined} onClick={() => { setNotice(null); setCreating(true); }}><Plus aria-hidden='true' />{t("Create account")}</button><button className='button secondary' onClick={() => { setNotice(null); setRole('admin'); }}><UserPlus aria-hidden='true' />{t("Add admin")}</button>{currentUser.is_super_admin && <button className='button secondary' onClick={() => { setNotice(null); setRole('super_admin'); }}><ShieldPlus aria-hidden='true' />{t("Add super admin")}</button>}<button className='button secondary' onClick={() => { setNotice(null); setRole('member'); }}><UserMinus aria-hidden='true' />{t("Del admin")}</button></div>
+    <div className='section-heading admin-users-heading'><div><h2>{t("Users")}</h2><p className='muted small'>{t("Create accounts, manage access and member relationships.")}</p></div>
+      <div className='admin-role-actions'><button className='button primary admin-create-trigger' disabled={!registrationEnabled} aria-describedby={!registrationEnabled ? 'admin-registration-disabled' : undefined} onClick={() => { setNotice(null); setCreating(true); }}><Plus aria-hidden='true' />{t("Create account")}</button><button type="button" className="button secondary" onClick={() => { setNotice(null); setLinking(true); }}><GitBranch aria-hidden="true" />{t("Link parent and child")}</button><button className='button secondary' onClick={() => { setNotice(null); setRole('admin'); }}><UserPlus aria-hidden='true' />{t("Add admin")}</button>{currentUser.is_super_admin && <button className='button secondary' onClick={() => { setNotice(null); setRole('super_admin'); }}><ShieldPlus aria-hidden='true' />{t("Add super admin")}</button>}<button className='button secondary' onClick={() => { setNotice(null); setRole('member'); }}><UserMinus aria-hidden='true' />{t("Del admin")}</button></div>
     </div>
     {!registrationEnabled && <p className='muted small' id='admin-registration-disabled'>{t("Registration is disabled. Enable it in Config → Access to create an account.")}</p>}
     {notice && <div className='notice success' role='status'><Check aria-hidden='true' />{t(notice.message, { email: notice.email })}</div>}
@@ -142,6 +150,7 @@ export default function Users({ currentUser, registrationEnabled }: { currentUse
     </section> : error ? <button className='button secondary' onClick={filters.refresh}>{t("Try again")}</button> : null}
     {role && <RoleDialog role={role} currentUser={currentUser} onClose={() => setRole(null)} onSaved={saved} />}
     {creating && <CreateUserDialog deadlines={registrationDeadlines} onClose={() => setCreating(false)} onSaved={created} />}
+    {linking && <LinkUserParentDialog currentUser={currentUser} onClose={() => setLinking(false)} onSaved={linked} />}
     {unlinking && <UnlinkUserParentDialog user={unlinking} onClose={() => setUnlinking(null)} onSaved={unlinked} onRefresh={() => { setUnlinking(null); filters.refresh(); }} />}
   </div>;
 }

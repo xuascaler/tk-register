@@ -492,3 +492,31 @@ personal summaries and administrator summaries are unchanged.
 Run `node tests/member-unlink.browser.mjs` against a fresh `TestMembersBrowserFixture`
 to check English/Chinese dialogs, stale relationships, remove/re-add, refreshed
 source choices and 390/320-pixel layouts without production data.
+
+### Administrator parent-child linking
+
+Config → Users → **Link parent and child** (建立父子关系) connects two existing
+users. The dialog has searchable, paginated single-user selectors and an impact
+notice. No relationship preview is shown. Both selected users must be active
+and email verified; the child must have no parent. Self-links and cycles are
+rejected. Only a super administrator can attach an administrator as a child.
+
+`POST /admin/users/link-parent` accepts `user_id`, `parent_id`,
+`membership_version` and `parent_membership_version`, all decimal strings.
+It requires the current administrator browser session, same-origin/CSRF checks,
+and is limited to 10 attempts per actor per minute. Both membership versions are
+checked under the shared user-access guard; stale selections return 409
+`USER_RELATION_CHANGED`. Roles are rechecked in the transaction. This administrator
+operation does not use email codes; personal member linking still requires them.
+
+The transaction keeps the child's descendants intact, extends the hierarchy,
+increments the child's membership version, records the operator, actual parent
+and child in `member_link_audits`, and invalidates/enqueues the new parent's and
+ancestors' personal overviews. A failure rolls back all of these changes. It uses
+the existing visibility versions and coalesced refresh queue described above;
+no schema change is needed. User credentials, account ownership, daily billing,
+and Fable ratios are preserved.
+
+Run `node tests/admin-link-parent.browser.mjs` after `npm run build` for isolated
+browser checks. Backend tests cover permissions, stale versions, cycles,
+concurrent attachments, rollback, audit history and overview publication fencing.

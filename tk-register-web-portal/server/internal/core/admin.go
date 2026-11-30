@@ -67,7 +67,11 @@ func (s *Store) AdminUsers(ctx context.Context, page int, search string) (AdminU
 	}
 	q := s.DB.WithContext(ctx).Model(&User{})
 	if search != "" {
-		q = q.Where("LOWER(email) LIKE ? ESCAPE '!'", escapedSearch(search))
+		if id, err := ParseBusinessID(strings.TrimSpace(search)); err == nil {
+			q = q.Where("id = ? OR LOWER(email) LIKE ? ESCAPE '!'", id, escapedSearch(search))
+		} else {
+			q = q.Where("LOWER(email) LIKE ? ESCAPE '!'", escapedSearch(search))
+		}
 	}
 	if e := q.Count(&out.Total).Error; e != nil {
 		return out, e
