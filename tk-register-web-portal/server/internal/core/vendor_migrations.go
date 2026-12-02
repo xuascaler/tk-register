@@ -47,7 +47,8 @@ func migrateSubmissionParameters(tx *gorm.DB, vendorID uint64) error {
 		switch {
 		case param.Name == "register_location" && slices.Equal(values, []string{"US"}):
 			replacement = registrationLocations()
-		case param.Name == "plan" && slices.Equal(values, []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-pro"}):
+		case param.Name == "plan" && (slices.Equal(values, []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-pro"}) ||
+			slices.Equal(values, []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Team Premium"})):
 			replacement = submissionPlans()
 		default:
 			continue

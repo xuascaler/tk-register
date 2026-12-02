@@ -16,8 +16,36 @@ func TestRegistrationLocationMigrationPreservesPublishedHistoryAndCredentials(t 
 	testSubmissionParameterMigration(t, "register_location", `{"enum":["US"],"label":"Fixture label","opaque":9007199254740993}`, registrationLocations())
 }
 
-func TestTeamPremiumPlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
+func TestLegacyProPlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
 	testSubmissionParameterMigration(t, "plan", `{"enum":["claude/cc-max-20x","claude/cc-max-5x","claude/cc-pro"],"label":"Fixture label","opaque":9007199254740993}`, submissionPlans())
+}
+
+func TestFivePlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
+	testSubmissionParameterMigration(t, "plan", `{"enum":["claude/cc-max-20x","claude/cc-max-5x","claude/cc-Team Premium"],"label":"Fixture label","opaque":9007199254740993}`, submissionPlans())
+}
+
+func TestSubmissionPlanMigrationPreservesCustomEnum(t *testing.T) {
+	service, _, _, _ := apiExecutionFixture(t)
+	store := service.Store
+	_, current, err := service.currentVersion(context.Background(), 1, "submit_account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := `{"enum":["claude/custom-plan"],"label":"Custom plans"}`
+	if err = store.DB.Model(&ProtocolParameter{}).Where("version_id = ? AND name = ?", current.ID, "plan").Update("format", custom).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = store.migrateVendors(); err != nil {
+		t.Fatal(err)
+	}
+	_, latest, err := service.currentVersion(context.Background(), 1, "submit_account")
+	if err != nil || latest.ID != current.ID {
+		t.Fatal("migration replaced a customized plan list", err)
+	}
+	var parameter ProtocolParameter
+	if err = store.DB.Where("version_id = ? AND name = ?", latest.ID, "plan").First(&parameter).Error; err != nil || parameter.Format != custom {
+		t.Fatal("migration changed customized plan metadata", err)
+	}
 }
 
 func testSubmissionParameterMigration(t *testing.T, parameterName, legacyFormat string, expectedValues []string) {

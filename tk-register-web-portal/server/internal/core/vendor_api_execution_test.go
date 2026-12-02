@@ -56,7 +56,7 @@ func apiRemoteResponse(status int, body string) *http.Response {
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": []string{"application/json; charset=utf-8"}}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-func TestCreateAPIRejectsUnavailableProPlanBeforeSending(t *testing.T) {
+func TestCreateAPIRejectsIncorrectProCasingBeforeSending(t *testing.T) {
 	service, user, tokenID, params := apiExecutionFixture(t)
 	params["plan"] = "claude/cc-pro"
 	service.Transport = storageTransport(func(*http.Request) (*http.Response, error) {

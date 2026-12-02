@@ -27,7 +27,7 @@ func parameter(name, kind string, required, secret bool, format any) ProtocolPar
 func registrationLocations() []string { return []string{"US", "MY", "ID", "SG", "PH"} }
 
 func submissionPlans() []string {
-	return []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Team Premium"}
+	return []string{"claude/cc-max-20x", "claude/cc-max-5x", "claude/cc-Pro", "claude/cc-Team Premium", "claude/cc-Team Standard"}
 }
 
 func protocolSeeds() []protocolSeed {

@@ -14,6 +14,13 @@ type Stage = 'prepare' | 'link' | 'ready' | 'missing' | 'mismatch' | 'failed' | 
 type ProxyTest = { status: 'idle' | 'testing' } | { status: 'success'; check: ProxyCheck } | { status: 'error'; message: string; code?: string; error?: APIError | null };
 type Props = { user: User; onDirty: (dirty: boolean) => void; onCreated: (id: string) => void; onHistory: () => void; onConfig: () => void };
 const methodLabels: Record<CredentialMethod, string> = { oauth: 'OAuth', setup: 'Setup Token', json: 'Import JSON', cookie: 'Cookie', token: 'Existing token' };
+const planLabels: Record<string, string> = {
+  'claude/cc-max-20x': 'Max 20x',
+  'claude/cc-max-5x': 'Max 5x',
+  'claude/cc-Pro': 'Pro',
+  'claude/cc-Team Premium': 'Team Premium',
+  'claude/cc-Team Standard': 'Team Standard',
+} satisfies Record<(typeof plans)[number], string>;
 const paymentLabels: Record<string, string> = { physical_credit_card: 'Physical credit card', virtual_credit_card: 'Virtual credit card', paypal: 'PayPal', apple_pay: 'Apple Pay', google_pay: 'Google Pay', third_party_payment: 'Third-party payment' };
 
 export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, onConfig }: Props) {
@@ -309,12 +316,12 @@ export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, o
           <div className='field'><label htmlFor='auto-declared-email'>{t('Account email')} <span className='muted small'>{t('Optional')}</span></label><input id='auto-declared-email' type='email' value={declaredEmail} onChange={event => setDeclaredEmail(event.target.value)} disabled={Boolean(busy) || finished || hasCredentials} placeholder={t('Read from authorization if left blank')} autoComplete='off' /><p className='field-help'>{t('We’ll confirm if the authorized email differs.')}</p></div>
         </div>
         <details className='authorize-settings' open={settingsOpen} onToggle={event => setSettingsOpen(event.currentTarget.open)}>
-          <summary><div><span className='authorize-settings-label'>{t('Account settings')}</span><div className='authorize-default-summary'><span>{draft.plan === plans[0] ? 'Max 20x' : draft.plan === plans[1] ? 'Max 5x' : 'Team Premium'} · {draft.register_location} · {t(paymentLabels[draft.payment_method] || 'No payment method')} · {draft.register_device} · {draft.balance}% · {draft.tags}</span><span>{draft.plan_start_time} → {draft.plan_end_time} · Asia/Shanghai</span></div></div><span className='authorize-settings-edit'>{t('Edit')}<ChevronDown aria-hidden='true' /></span></summary>
+          <summary><div><span className='authorize-settings-label'>{t('Account settings')}</span><div className='authorize-default-summary'><span>{planLabels[draft.plan] || draft.plan} · {draft.register_location} · {t(paymentLabels[draft.payment_method] || 'No payment method')} · {draft.register_device} · {draft.balance}% · {draft.tags}</span><span>{draft.plan_start_time} → {draft.plan_end_time} · Asia/Shanghai</span></div></div><span className='authorize-settings-edit'>{t('Edit')}<ChevronDown aria-hidden='true' /></span></summary>
           <div className='authorize-settings-body'>
             {vendors && <div className='form-grid'><Select id='auto-vendor' label={t('Vendor')} value={vendorID} options={vendors.map(item => ({ value: item.id, label: item.name }))} disabled={locked || hasCredentials} onChange={value => { setVendorID(value); setProtocolID(vendors.find(item => item.id === value)?.protocols.find(item => item.operation === 'push')?.version_id || ''); }} /><Select id='auto-protocol' label={t('Protocol')} value={protocolID} options={protocols.map(item => ({ value: item.version_id, label: `${item.name} · v${item.version}` }))} disabled={locked || hasCredentials} onChange={setProtocolID} /></div>}
             <div><PasswordField {...attrs('password')} label={t('Submission password')} autoComplete='new-password' placeholder={t('Leave blank to generate a 24-character password')} /><p className='field-help'>{t('Used in the submission. Your Claude login password is not changed.')}</p>{fieldError('password')}</div>
             <div className='form-grid'>
-              {select('plan', t('Plan'), plans.map(value => ({ value, label: value === plans[0] ? 'Claude Max 20x' : value === plans[1] ? 'Claude Max 5x' : 'Claude Team Premium' })))}
+              {select('plan', t('Plan'), plans.map(value => ({ value, label: `Claude ${planLabels[value]}` })))}
               {select('register_location', t('Registration location'), registrationLocations.map(({ value, label }) => ({ value, label: t(label) })))}
               {settingsOpen && <PlanSelectionNotice id='auto-plan-help' />}
             </div>

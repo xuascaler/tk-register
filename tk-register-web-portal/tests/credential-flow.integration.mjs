@@ -86,6 +86,32 @@ try {
   }
 
   if (process.env.TK_CREDENTIAL_SCENARIO !== 'proxy-restart') {
+  // Both submission forms expose all upstream plans; authorization forwards the
+  // selected Pro or Team Standard value without changing its spelling.
+  for (const [plan, label] of [['claude/cc-Pro', 'Pro'], ['claude/cc-Team Standard', 'Team Standard']]) {
+    const f = await fixture();
+    await f.page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
+    const manual = f.page.locator('#manual-submit-panel');
+    await manual.getByRole('combobox', { name: 'Plan', exact: true }).click();
+    await expect(f.page.getByRole('option')).toHaveText(['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Pro', 'claude/cc-Team Premium', 'claude/cc-Team Standard']);
+    await f.page.getByRole('option', { name: plan, exact: true }).click();
+    await expect(manual.getByRole('combobox', { name: 'Plan', exact: true })).toContainText(plan);
+    await f.page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
+    await f.panel.locator('.authorize-settings > summary').click();
+    await f.panel.getByRole('combobox', { name: 'Plan', exact: true }).click();
+    await expect(f.page.getByRole('option')).toHaveText(['Claude Max 20x', 'Claude Max 5x', 'Claude Pro', 'Claude Team Premium', 'Claude Team Standard']);
+    await f.page.getByRole('option', { name: `Claude ${label}`, exact: true }).click();
+    await expect(f.panel.locator('.authorize-default-summary')).toContainText(`${label} ·`);
+    await generate(f);
+    await run(f);
+    await expect(f.panel.getByRole('heading', { name: 'Account submitted', exact: true })).toBeVisible();
+    assert.equal(f.count('submit'), 1);
+    assert.equal(f.calls.find(call => call.path === '/credential-flows/submit').body.parameters.plan, plan);
+    await f.finish();
+  }
+  }
+
+  if (!['proxy-restart', 'plans'].includes(process.env.TK_CREDENTIAL_SCENARIO)) {
   // The original manual form and the generated password survive tab changes.
   {
     const f = await fixture();
@@ -231,7 +257,7 @@ try {
   }
   // A changed proxy can recover through a deliberately new flow, keeping the
   // account settings and generated submission password while clearing credentials.
-  {
+  if (process.env.TK_CREDENTIAL_SCENARIO !== 'plans') {
     const f = await fixture('proxy-restart');
     const progress = f.panel.getByRole('list', { name: 'Account submission progress', exact: true });
     await expect(progress.getByRole('listitem')).toHaveCount(4);
@@ -267,5 +293,5 @@ try {
     assert.equal(attempts[1].body.parameters.password, password);
     assert.equal(attempts[1].body.parameters.auth_json.proxy_url, replacement); await f.finish();
   }
-  console.log(process.env.TK_CREDENTIAL_SCENARIO === 'proxy-restart' ? 'Credential flow focused browser integration passed: PROXY_CHANGED → new authorization, credentials cleared, settings/password retained, replacement proxy submitted.' : 'Credential flow browser integration passed: manual/tab draft retention, defaults and password, OAuth automatic submit, missing-field patch, email confirmation, ambiguous and known-result retry, server-held proxy restore, partial Setup Token export-only, upload cap/multi-account selection, secret-free storage, 1280/390/320px layout, proxy-change recovery.');
+  console.log(process.env.TK_CREDENTIAL_SCENARIO === 'plans' ? 'Credential flow plan browser integration passed: both forms expose all five upstream plans; Pro and Team Standard labels, summaries and submitted values are correct.' : process.env.TK_CREDENTIAL_SCENARIO === 'proxy-restart' ? 'Credential flow focused browser integration passed: PROXY_CHANGED → new authorization, credentials cleared, settings/password retained, replacement proxy submitted.' : 'Credential flow browser integration passed: manual/tab draft retention, defaults and password, OAuth automatic submit, missing-field patch, email confirmation, ambiguous and known-result retry, server-held proxy restore, partial Setup Token export-only, upload cap/multi-account selection, secret-free storage, 1280/390/320px layout, proxy-change recovery.');
 } finally { await browser?.close(); server.kill('SIGTERM'); }
