@@ -32,6 +32,7 @@ type AGYSyncedAccount struct {
 	SnapshotStatus      *string   `gorm:"size:80;index"`
 	LastSuccessAt       *time.Time
 	LastAttemptAt       *time.Time
+	AuthJSONUpdatedAt   *time.Time
 	LastError           string `gorm:"type:text;not null"`
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
@@ -89,7 +90,7 @@ func ensureAGYSyncedAccountTx(tx *gorm.DB, anchor AGYSubmission) (AGYSyncedAccou
 		updates["current_submission_id"], updates["remote_id"], updates["remote_alias"], updates["plan"], updates["identity_key"] = current.ID, current.RemoteID, current.RemoteAlias, current.Plan, identity
 		if existing.IdentityKey != identity {
 			updates["snapshot_status"], updates["last_success_at"], updates["last_attempt_at"], updates["last_error"] = nil, nil, nil, ""
-			updates["supplier_record_id"], updates["platform_account_id"] = nil, nil
+			updates["supplier_record_id"], updates["platform_account_id"], updates["auth_json_updated_at"] = nil, nil, nil
 		}
 	} else {
 		updates["plan"] = latest.Plan
@@ -131,7 +132,7 @@ func (s *Store) EnsureAGYSyncedAccounts(ctx context.Context) error {
 }
 
 func (s *Store) agyAccountDTO(ctx context.Context, row AGYSyncedAccount) (AccountDTO, error) {
-	out := AccountDTO{ID: idString(row.ID), Account: row.Account, Plan: row.Plan, VendorID: idString(row.VendorID), LatestSubmissionID: idString(row.LatestSubmissionID), SubmissionStatus: row.SubmissionStatus, RemoteID: row.RemoteID, PlatformAccountID: row.PlatformAccountID, LastSuccessAt: row.LastSuccessAt, LastAttemptAt: row.LastAttemptAt, LastError: AGYDisplayText(row.LastError), SupplierRecordID: row.SupplierRecordID}
+	out := AccountDTO{ID: idString(row.ID), Account: row.Account, Plan: row.Plan, VendorID: idString(row.VendorID), LatestSubmissionID: idString(row.LatestSubmissionID), SubmissionStatus: row.SubmissionStatus, RemoteID: row.RemoteID, PlatformAccountID: row.PlatformAccountID, LastSuccessAt: row.LastSuccessAt, LastAttemptAt: row.LastAttemptAt, LastError: AGYDisplayText(row.LastError), SupplierRecordID: row.SupplierRecordID, AuthJSONUpdatedAt: row.AuthJSONUpdatedAt}
 	if !row.LatestSubmittedAt.IsZero() {
 		at := row.LatestSubmittedAt.UTC()
 		out.LatestSubmittedAt = &at

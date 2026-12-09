@@ -40,6 +40,7 @@ type app struct {
 	vendorTransport                    http.RoundTripper
 	agyOAuthClient                     func(string) (agyOAuthClient, error)
 	agyAccountCollector                agyAccountCollector
+	agyAccountAuthEditor               agyAccountAuthEditor
 	accountCollector                   accountCollector
 	accountPageCollector               accountPageCollector
 	accountReasonReader                accountReasonReader
@@ -141,6 +142,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == agyAccountLookupAPIPath {
 		a.agyAccountLookupAPI(w, r)
+		return
+	}
+	if r.URL.Path == agyAccountAuthJSONAPIPath {
+		a.agyAccountAuthJSONAPI(w, r)
 		return
 	}
 	if r.URL.Path == claudeAccountLookupAPIPath {

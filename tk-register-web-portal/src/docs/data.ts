@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { agySubmitEndpoint, sampleAGYSubmission } from './agy-data';
-export type DocTopic = 'getting-started' | 'submit-account' | 'submit-agy-account' | 'account-lookup' | 'agy-account-lookup' | 'daily-usage' | 'update-auth-json';
+import { agyAuthJSONUpdateEndpoint, sampleAGYAuthJSONUpdate } from './agy-auth-json-data';
+export type DocTopic = 'getting-started' | 'submit-account' | 'submit-agy-account' | 'account-lookup' | 'agy-account-lookup' | 'daily-usage' | 'update-auth-json' | 'update-agy-auth-json';
 export type DocSection = 'parameters' | 'example' | 'response' | 'errors';
 export type EndpointTopic = Exclude<DocTopic, 'getting-started'>;
 
@@ -15,6 +16,7 @@ export const docTopics: { id: DocTopic; label: string }[] = [
   { id: 'agy-account-lookup', label: 'AGY account lookup' },
   { id: 'daily-usage', label: 'Daily usage' },
   { id: 'update-auth-json', label: 'Update Auth JSON' },
+  { id: 'update-agy-auth-json', label: 'Update AGY Auth JSON' },
 ];
 
 export const docSections: { id: DocSection; label: string }[] = [
@@ -26,6 +28,7 @@ export const docSections: { id: DocSection; label: string }[] = [
 
 export const endpoints = {
   'submit-agy-account': agySubmitEndpoint,
+  'update-agy-auth-json': agyAuthJSONUpdateEndpoint,
   'submit-account': {
     title: 'Submit an account',
     method: 'POST',
@@ -363,7 +366,7 @@ export function curlExample(topic: EndpointTopic, baseURL: string) {
     '  -H "Authorization: Bearer ${TK_REGISTER_API_TOKEN}" \\',
     "  -H 'Content-Type: application/json' \\",
     "  --data-binary @- <<'JSON'",
-    JSON.stringify(topic === 'submit-agy-account' ? sampleAGYSubmission : topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
+    JSON.stringify(topic === 'submit-agy-account' ? sampleAGYSubmission : topic === 'update-agy-auth-json' ? sampleAGYAuthJSONUpdate : topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
     'JSON',
   ].join('\n');
 }
@@ -438,6 +441,21 @@ export const authJSONUpdateResponse = (rate: number) => ({
     account: {
       ...lookupResponse(rate).data,
       snapshot: { ...lookupResponse(rate).data.snapshot, account_status: 'offline' },
+    },
+  },
+});
+
+export const agyAuthJSONUpdateResponse = (rate: number) => ({
+  success: true,
+  data: {
+    updated: true,
+    audit_id: '2001',
+    updated_at: '2026-11-01T02:05:00+08:00',
+    refresh_status: 'not_requested',
+    refresh_message: 'Auth JSON updated. Account status is updated by scheduled background checks.',
+    account: {
+      ...agyLookupResponse(rate).data,
+      snapshot: { ...agyLookupResponse(rate).data.snapshot, account_status: 'offline', upstream_status_raw: 'offline' },
     },
   },
 });

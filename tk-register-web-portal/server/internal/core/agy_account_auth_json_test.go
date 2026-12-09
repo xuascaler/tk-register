@@ -99,7 +99,7 @@ func TestAGYAuthJSONAuditAcceptedSourcesPreserveCompleteCredentials(t *testing.T
 				t.Fatal(err)
 			}
 			account := agyOnlyAccount(t, service.Store, owner)
-			if audit.ID == 0 || audit.AccountID != account.ID || audit.SubmissionID != submission.ID || audit.ExecutionID != execution.ID || audit.OwnerID != owner.ID || audit.ActorID != owner.ID || audit.VendorID != account.VendorID || audit.IdentityKey != account.IdentityKey || audit.RequestID != execution.RequestID || audit.Source != tc.source || audit.CredentialSource != tc.credentialSource || !reflect.DeepEqual(audit.APITokenID, tokenID) || audit.Operation != "submit" || audit.Status != "accepted" || audit.RemoteID != "9007199254740993" {
+			if audit.ID == 0 || audit.AccountID != account.ID || audit.SubmissionID != submission.ID || (audit.ExecutionID == nil || *audit.ExecutionID != execution.ID) || audit.OwnerID != owner.ID || audit.ActorID != owner.ID || audit.VendorID != account.VendorID || audit.IdentityKey != account.IdentityKey || audit.RequestID != execution.RequestID || audit.Source != tc.source || audit.CredentialSource != tc.credentialSource || !reflect.DeepEqual(audit.APITokenID, tokenID) || audit.Operation != "submit" || audit.Status != "accepted" || audit.RemoteID != "9007199254740993" {
 				t.Fatalf("audit attribution or account binding differs from submission: %+v", audit)
 			}
 			if audit.CreatedAt.IsZero() || submission.FinishedAt == nil || !audit.FinishedAt.Equal(*submission.FinishedAt) {
@@ -118,7 +118,7 @@ func TestAGYAuthJSONAuditAcceptedSourcesPreserveCompleteCredentials(t *testing.T
 			for _, mutate := range []func(*AGYAccountAuthJSONAudit){
 				func(v *AGYAccountAuthJSONAudit) { v.AccountID++ },
 				func(v *AGYAccountAuthJSONAudit) { v.OwnerID++ },
-				func(v *AGYAccountAuthJSONAudit) { v.ExecutionID++ },
+				func(v *AGYAccountAuthJSONAudit) { id := *v.ExecutionID + 1; v.ExecutionID = &id },
 				func(v *AGYAccountAuthJSONAudit) { v.RequestID += "-transplanted" },
 				func(v *AGYAccountAuthJSONAudit) { v.IdentityKey += "-transplanted" },
 			} {
@@ -176,7 +176,8 @@ func TestAGYAuthJSONAuditAcceptedSourcesPreserveCompleteCredentials(t *testing.T
 				if duplicateExecution {
 					duplicate.RequestID += "-different-request"
 				} else {
-					duplicate.ExecutionID++
+					id := *duplicate.ExecutionID + 1
+					duplicate.ExecutionID = &id
 				}
 				if err := service.Store.DB.Create(&duplicate).Error; err == nil {
 					t.Fatal("audit accepted a duplicate execution or request ID")

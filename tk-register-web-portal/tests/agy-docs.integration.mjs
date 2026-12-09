@@ -225,6 +225,57 @@ try {
       assert.equal(new URL(page.url()).hash, hash);
     }
 
+    // Credential updates have their own AGY route, body, audit semantics, and translations.
+    const updateTopic = '#/docs/update-agy-auth-json';
+    const updateEndpoint = `${origin}/tk-register/api/v1${agyPath}/auth-json`;
+    const updateTitle = () => currentLanguage === 'zh-CN' ? '更新 AGY Auth JSON' : 'Update AGY Auth JSON';
+    await page.goto(`${origin}/tk-register/#/docs`);
+    await docs.locator(`.api-docs-api-row[href="${updateTopic}"]`).click();
+    await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(updateTitle());
+    await expect(docs.locator('.api-docs-meta')).toContainText('agy:auth-json:update');
+    await copy(docs.locator('.api-docs-endpoint button'), updateEndpoint);
+    assert.deepEqual(await activePanel().locator('section').first().locator('tbody th code').allTextContents(), ['username', 'account', 'auth_json']);
+    await expect(activePanel()).toContainText('bound_failed');
+    await expect(activePanel()).toContainText('cpa_proxy_url');
+    await expectFits();
+    await docs.getByRole('tab', { name: labels[currentLanguage].example, exact: true }).click();
+    const updateCurlBlock = activePanel().locator('.api-docs-code-frame').filter({ has: page.locator('pre', { hasText: 'curl --' }) }).first();
+    const updateCurl = await updateCurlBlock.locator('pre').innerText();
+    assert.ok(updateCurl.includes(updateEndpoint));
+    const updateBody = JSON.parse(updateCurl.match(/<<'JSON'\s*\n([\s\S]+)\nJSON\s*$/)[1]);
+    assert.deepEqual(Object.keys(updateBody), ['username', 'account', 'auth_json']);
+    assert.equal(updateBody.account, updateBody.auth_json.id_token_email);
+    assert.ok(updateBody.auth_json.token.refresh_token);
+    assert.equal(/Idempotency-Key|\/claude\/|"proxy_url"|"password"/.test(updateCurl), false);
+    await copy(updateCurlBlock.getByRole('button'), updateCurl);
+    await changeLanguage(initialLanguage === 'en-US' ? 'zh-CN' : 'en-US');
+    await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(updateTitle());
+    assert.equal(new URL(page.url()).hash, `${updateTopic}/example`);
+    await expect(activePanel().locator('pre').filter({ hasText: 'curl --' })).toHaveText(updateCurl);
+    await changeLanguage(initialLanguage);
+    await docs.getByRole('tab', { name: labels[currentLanguage].response, exact: true }).click();
+    const updateResponse = JSON.parse(await activePanel().locator('pre').filter({ hasText: '"updated"' }).innerText());
+    assert.equal(updateResponse.data.updated, true);
+    assert.equal(updateResponse.data.refresh_status, 'not_requested');
+    assert.equal(updateResponse.data.account.plan, 'agy/pro');
+    assert.equal(updateResponse.data.account.remote_id, '860077');
+    assert.equal(updateResponse.data.account.platform_account_id, '41169');
+    assert.equal(updateResponse.data.account.snapshot.account_status, 'offline');
+    await expect(activePanel()).toContainText('agy_account_auth_json_audits');
+    await expect(activePanel().locator('a[href="#/docs/agy-account-lookup"]')).toBeVisible();
+    await expectFits();
+    await page.screenshot({ path: resolve(output, `${initialLanguage}-${width}-update-response.png`), fullPage: true });
+    await docs.getByRole('tab', { name: labels[currentLanguage].errors, exact: true }).click();
+    for (const code of ['AUTH_JSON_EMAIL_MISMATCH', 'AUTH_JSON_NOT_EDITABLE', 'AUTH_JSON_UPDATE_UNCONFIRMED', 'SYNC_RUNNING']) await expect(activePanel()).toContainText(code);
+    for (const section of ['parameters', 'example', 'response', 'errors']) {
+      const hash = section === 'parameters' ? updateTopic : `${updateTopic}/${section}`;
+      await page.goto(`${origin}/tk-register/${hash}`);
+      await page.reload();
+      await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(updateTitle());
+      await expect(docs.getByRole('tab', { name: labels[currentLanguage][section], exact: true })).toHaveAttribute('aria-selected', 'true');
+      assert.equal(new URL(page.url()).hash, hash);
+    }
+
     // The original Claude page and its request example keep their original contract.
     await docs.locator('.api-docs-topic-nav a[href="#/docs/submit-account"]').click();
     await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(labels[currentLanguage].claude);

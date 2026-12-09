@@ -126,7 +126,7 @@ function readRoute(): Route {
   const segments = path.split('/');
   const organization: Organization = new URLSearchParams(query).get('organization') === 'agy' ? 'agy' : 'claude';
   if (segments[0] === 'docs') {
-    const docTopic = (['getting-started', 'submit-account', 'submit-agy-account', 'account-lookup', 'agy-account-lookup', 'daily-usage', 'update-auth-json'] as const).find(topic => topic === segments[1]);
+    const docTopic = (['getting-started', 'submit-account', 'submit-agy-account', 'account-lookup', 'agy-account-lookup', 'daily-usage', 'update-auth-json', 'update-agy-auth-json'] as const).find(topic => topic === segments[1]);
     const docSection = docTopic && docTopic !== 'getting-started'
       ? (['parameters', 'example', 'response', 'errors'] as const).find(section => section === segments[2])
       : undefined;
