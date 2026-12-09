@@ -112,11 +112,61 @@ encrypted; browser history only receives redacted parameters.
 diagnostics and result. AGY never writes to `account_credentials`, Claude
 `submissions`/`protocol_executions`, or Claude synchronization tables/jobs.
 
+`agy_account_auth_json_audits` stores an immutable, complete Auth JSON snapshot
+for each newly accepted Submit execution, including extension fields from the
+normalized object sent upstream. Its fields link the snapshot to the operation:
+
+| Fields | Purpose |
+| --- | --- |
+| `account_id`, `submission_id`, `execution_id` | Local AGY account, submission and successful execution. |
+| `owner_id`, `actor_id`, `vendor_id`, `identity_key` | Account ownership, submitting user, vendor and account identity. |
+| `request_id`, `source`, `credential_source`, `api_token_id` | Request reference, `web`/`api` source, `json`/`oauth` credential source and optional API token reference. |
+| `operation`, `status`, `remote_id` | `submit`, `accepted` and the upstream Return ID. |
+| `auth_json_ciphertext`, `created_at`, `finished_at` | Encrypted Auth JSON (`LONGTEXT`) and audit timestamps. |
+
+The snapshot uses separate AGY audit encryption context (AAD) bound to its owner,
+account and operation references. The ciphertext is excluded from JSON
+serialization and is never returned through the API. Each successful execution
+has one audit row; replaying an existing result does not create another.
+`failed`, `unknown` and `running` submissions do not create audit snapshots.
+
+`agy_account_proxy_url_audits` uses the same operation/ownership fields and
+append-only rules, with `proxy_url_ciphertext` (`LONGTEXT`) instead of
+`auth_json_ciphertext`. Each newly accepted Submit execution records the exact
+normalized top-level `proxy_url` sent upstream, including any proxy credentials.
+The encrypted payload is `{"proxy_url":"..."}`; omitted or explicitly empty
+proxy URLs produce `{"proxy_url":""}` to record a direct connection. Both forms
+are encrypted with separate AGY proxy-audit AAD bound to the account, owner and
+operation. This does not change proxy validation or use a proxy extension inside
+Auth JSON. Proxy snapshots are excluded from JSON/API responses. Merely testing
+a proxy or starting an authorization flow does not append an audit record.
+
 The intent, execution and local AGY account placeholder are committed before the
 upstream call. The final execution, submission outcome and account projection
 are saved together in a separate local transaction; acceptance also creates a
-post-submit website-read job. Post-submit observations continue in the separate
-AGY worker. The account list and detail page Sync action instead completes one
+post-submit website-read job and both encrypted audit snapshots in that same
+transaction. A failure writing either audit or the job rolls back the entire
+result transaction without retrying the upstream submission. The migration only
+creates the audit tables; it does not backfill
+previously accepted submissions or remove their encrypted data from
+`agy_submissions`. These audits apply to future accepted submissions and add no
+API fields or credential-update buttons.
+
+For an explicitly authorized historical backfill, the operator-only
+`server/cmd/tkagyauditbackfill` utility reads the existing database and encryption
+key from the service environment. It does not run migrations, start workers or
+contact an upstream service. Preview with
+`tkagyauditbackfill --expect-database tk_register`; add `--apply` only after a
+database backup and deployment of both audit tables. The preview also works
+before those tables exist. The command validates every accepted submission,
+successful execution, account binding and encrypted payload before inserting
+anything. It preserves the original completion time, verifies existing snapshots
+instead of replacing them, and writes missing snapshots in one transaction.
+Failed, running and unknown submissions are excluded. After applying, another
+preview should report no missing snapshots; rerunning apply adds no duplicates.
+
+Post-submit observations continue in the separate AGY worker. The account list
+and detail page Sync action instead completes one
 website read in the HTTP request and returns the refreshed account; it does not
 create an additional job or repeat Submit. Neither database errors nor network
 errors cause an automatic retry of the upstream submission. Local result-save errors log the known

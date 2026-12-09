@@ -346,6 +346,15 @@ func (v *AGYService) finish(record AGYSubmission, execution AGYProtocolExecution
 		if err != nil {
 			return err
 		}
+		if saved.Status == "accepted" {
+			if err := v.Store.recordAGYSubmissionAuthJSONAuditTx(tx, saved, execution, account, input["auth_json"], now); err != nil {
+				return persistenceFailure("save_agy_auth_json_audit", err)
+			}
+			proxyURL, _ := input["proxy_url"].(string)
+			if err := v.Store.recordAGYSubmissionProxyURLAuditTx(tx, saved, execution, account, proxyURL, now); err != nil {
+				return persistenceFailure("save_agy_proxy_url_audit", err)
+			}
+		}
 		return enqueueAGYPostSubmissionSyncTx(tx, saved, account, now)
 	})
 	if err != nil {

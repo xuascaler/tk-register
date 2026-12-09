@@ -68,7 +68,7 @@ func (AGYProtocolExecution) TableName() string { return "agy_protocol_executions
 // Keep startup migration separate from legacy vendor migrations. These models
 // contain scalar references so AutoMigrate cannot modify the shared tables.
 func (s *Store) EnsureAGYSchema(ctx context.Context) error {
-	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}); err != nil {
+	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYAccountAuthJSONAudit{}, &AGYAccountProxyURLAudit{}); err != nil {
 		return err
 	}
 	if err := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&AGYAccountSyncState{AccountSyncState: AccountSyncState{ID: 1, Status: "idle"}}).Error; err != nil {
