@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APIError } from '../src/api.ts';
+import { APIError, localizedError } from '../src/api.ts';
+import { currentLanguage, setLanguage } from '../src/i18n/index.ts';
+import { AuthFieldError } from '../src/submissions/validation.ts';
 import { confirmedAgyFlow, confirmedAgySubmission, uncertainAgySubmission } from '../src/agy/api.ts';
 import { AGY_AUTH_LIMIT, agyLocations, agyParameters, emptyAgyDraft, parseAgyAuthJSON, validateAgyDraft, validateAgyProxy } from '../src/agy/validation.ts';
 import type { AgyFlow, AgySubmissionDetail } from '../src/agy/types.ts';
@@ -16,6 +18,46 @@ test('AGY validates its own schema without Claude fields and preserves extension
   for (const value of [{ ...auth, auth_method: '' }, { ...auth, id_token_email: 'invalid' }, { ...auth, token: { ...auth.token, refresh_token: '' } }, { ...auth, token: { ...auth.token, expiry: '2026-02-30T00:00:00Z' } }, { ...auth, token: { ...auth.token, expiry: '2026-12-10T24:00:00Z' } }, [], 'invalid']) assert.throws(() => parseAgyAuthJSON(JSON.stringify(value)));
   assert.equal(AGY_AUTH_LIMIT, 1024 * 1024);
   assert.throws(() => parseAgyAuthJSON(JSON.stringify({ ...auth, extra: 'x'.repeat(AGY_AUTH_LIMIT) })), /1 MiB/);
+});
+
+test('AGY Auth JSON validation retains field keys and renders saved errors in the current language', () => {
+  for (const [value, field] of [
+    [{ ...auth, auth_method: '' }, 'auth_method'],
+    [{ ...auth, id_token_email: 'invalid' }, 'id_token_email'],
+    [{ ...auth, token: [] }, 'token'],
+    [{ ...auth, token: { ...auth.token, access_token: '' } }, 'token.access_token'],
+    [{ ...auth, token: { ...auth.token, refresh_token: '' } }, 'token.refresh_token'],
+    [{ ...auth, token: { ...auth.token, expiry: 'invalid' } }, 'token.expiry'],
+  ] as const) {
+    assert.throws(() => parseAgyAuthJSON(JSON.stringify(value)), cause => cause instanceof AuthFieldError && cause.params.field === field);
+  }
+  const error = validateAgyDraft({ ...draft, auth_json: JSON.stringify({ ...auth, token: { ...auth.token, refresh_token: '' } }) }, 'upload').auth_json;
+  assert.ok(error instanceof AuthFieldError);
+  const originalLanguage = currentLanguage();
+  try {
+    setLanguage('en-US');
+    assert.equal(error.localizedMessage, 'token.refresh_token must be a non-empty string.');
+    setLanguage('zh-CN');
+    assert.equal(error.localizedMessage, 'token.refresh_token 必须是非空字符串。');
+    assert.equal(error.message, 'token.refresh_token must be a non-empty string.', 'Changing display language must not alter the original validation result');
+    setLanguage('en-US');
+    assert.equal(error.localizedMessage, error.message);
+  } finally { setLanguage(originalLanguage); }
+});
+
+test('AGY server validation errors switch languages without losing the API error or original message', () => {
+  const message = 'AGY Auth JSON requires nonempty access_token and refresh_token values.';
+  const error = new APIError(message, 400, 'INVALID_PARAMETERS');
+  const originalLanguage = currentLanguage();
+  try {
+    setLanguage('zh-CN');
+    assert.equal(localizedError(error), 'AGY Auth JSON 必须包含非空的 access_token 和 refresh_token。');
+    setLanguage('en-US');
+    assert.equal(localizedError(error), message);
+    assert.equal(error.message, message);
+    assert.equal(error.code, 'INVALID_PARAMETERS');
+    assert.equal(error.status, 400);
+  } finally { setLanguage(originalLanguage); }
 });
 
 test('AGY metadata is validated before authorization without requiring upload credentials', () => {

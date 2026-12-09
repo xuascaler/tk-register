@@ -9,12 +9,13 @@ import (
 
 	"goapi-tk-register/server/common"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const AGYSubmitScope = "agy:submit"
 
-// AGY submissions deliberately do not participate in the Claude account,
-// credential, billing or synchronization projections.
+// AGY submissions and their projections are isolated from Claude account,
+// credential, billing and synchronization tables.
 type AGYSubmission struct {
 	ID               uint64  `gorm:"primaryKey"`
 	UserID           uint64  `gorm:"not null;uniqueIndex:idx_agy_user_request;index"`
@@ -67,7 +68,13 @@ func (AGYProtocolExecution) TableName() string { return "agy_protocol_executions
 // Keep startup migration separate from legacy vendor migrations. These models
 // contain scalar references so AutoMigrate cannot modify the shared tables.
 func (s *Store) EnsureAGYSchema(ctx context.Context) error {
-	return s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{})
+	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}); err != nil {
+		return err
+	}
+	if err := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&AGYAccountSyncState{AccountSyncState: AccountSyncState{ID: 1, Status: "idle"}}).Error; err != nil {
+		return err
+	}
+	return s.EnsureAGYSyncedAccounts(ctx)
 }
 
 type AGYCreateSubmissionInput struct {
@@ -243,6 +250,18 @@ func (s *Store) recoverAGYExecutions(ctx context.Context, userID uint64) error {
 		}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&AGYSubmission{}).Where("id IN ? AND status = ?", ids, "running").Updates(map[string]any{"status": "unknown", "finished_at": now}).Error
+		if err := tx.Model(&AGYSubmission{}).Where("id IN ? AND status = ?", ids, "running").Updates(map[string]any{"status": "unknown", "finished_at": now}).Error; err != nil {
+			return err
+		}
+		var records []AGYSubmission
+		if err := tx.Where("id IN ?", ids).Find(&records).Error; err != nil {
+			return err
+		}
+		for _, record := range records {
+			if _, err := ensureAGYSyncedAccountTx(tx, record); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

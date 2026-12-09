@@ -71,6 +71,13 @@ func validateOrigin(value string) (string, bool, error) {
 	return u.Scheme + "://" + u.Host, u.Scheme == "https", nil
 }
 func run() error {
+	role := env("TK_REGISTER_PROCESS_ROLE", "web")
+	if role == "agy-account-sync" {
+		return runAGYAccountProcess()
+	}
+	if role != "web" {
+		return errors.New("unsupported TK_REGISTER_PROCESS_ROLE")
+	}
 	driver := strings.ToLower(env("TK_REGISTER_SQL_DRIVER", "mysql"))
 	dsn := os.Getenv("TK_REGISTER_SQL_DSN")
 	if e := validateDatabase(driver, dsn); e != nil {

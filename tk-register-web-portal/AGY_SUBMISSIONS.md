@@ -4,8 +4,9 @@ AGY submission is independent of Claude/ccmax. On Submit account, each tab has
 its own Organization selector, initially Claude. Selecting AGY opens either
 Google authorization or the AGY Auth JSON upload form. Both submit through the
 same AGY service. Personal and administrator submission history can also select
-AGY. Account lists, Overview, billing and background synchronization remain
-Claude-only in this phase.
+AGY. AGY account lists, account details and website synchronization are described
+in [AGY account sync](docs/agy-account-sync.md). Aggregate Overview and daily
+billing remain unavailable for AGY.
 
 ## Upstream contract
 
@@ -111,10 +112,14 @@ encrypted; browser history only receives redacted parameters.
 diagnostics and result. AGY never writes to `account_credentials`, Claude
 `submissions`/`protocol_executions`, or Claude synchronization tables/jobs.
 
-The intent and execution are committed before the upstream call. The final
-execution and submission outcome are saved together in a separate local
-transaction. Neither database errors nor network errors cause an automatic
-retry of the upstream submission. Local result-save errors log the known
+The intent, execution and local AGY account placeholder are committed before the
+upstream call. The final execution, submission outcome and account projection
+are saved together in a separate local transaction; acceptance also creates a
+post-submit website-read job. Post-submit observations continue in the separate
+AGY worker. The account list and detail page Sync action instead completes one
+website read in the HTTP request and returns the refreshed account; it does not
+create an additional job or repeat Submit. Neither database errors nor network
+errors cause an automatic retry of the upstream submission. Local result-save errors log the known
 upstream ID and alias and diagnostic stage without SQL or credentials.
 
 | Status | Meaning |

@@ -1,0 +1,30 @@
+.agy-overview-placeholder { border: 1px solid var(--border); border-radius: 10px; padding: 64px 24px; text-align: center; color: var(--muted); }
+.agy-overview-placeholder > svg { width: 32px; height: 32px; margin-bottom: 14px; color: #7890ad; }
+.agy-overview-placeholder h2 { color: var(--navy); font-size: 20px; }
+.agy-overview-placeholder p { margin: 12px auto 22px; max-width: 460px; line-height: 1.7; }
+.agy-overview-placeholder .button { margin: auto; }
+.agy-account-detail .agy-detail-tabs button:disabled { color: #9da8b7; border-color: transparent; cursor: not-allowed; }
+.agy-account-detail .agy-authentication .button:disabled, .agy-account-detail .agy-daily-disabled .button:disabled { color: #97a1b1; background: #f3f5f8; border-color: #e3e7ed; opacity: 1; cursor: not-allowed; box-shadow: none; }
+.agy-daily-disabled { display: flex; gap: 20px; justify-content: space-between; align-items: center; border: 1px solid #e3e7ed; background: #f8f9fb; border-radius: 9px; padding: 24px; margin-top: 24px; color: #98a2b2; }
+.agy-daily-disabled h2 { color: #98a2b2; font-size: 15px; }
+.agy-daily-disabled p { margin: 7px 0 0; font-size: 13px; }
+@media(min-width:721px) {
+  .agy-account-list table.usage-accounts-table { min-width: 960px; width: 100%; }
+  .agy-account-list table.usage-accounts-table th, .agy-account-list table.usage-accounts-table td { padding-left: 9px; padding-right: 9px; }
+  .agy-account-list table.usage-accounts-table th:nth-child(1) { width: 21%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(2) { width: 13%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(3) { width: 13%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(4) { width: 12%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(5) { width: 10%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(6) { width: 10%; }
+  .agy-account-list table.usage-accounts-table th:nth-child(7) { width: 11%; }
+  .agy-account-list table.usage-accounts-table th:last-child { width: 10%; }
+  .agy-account-list table.usage-accounts-table th:last-child, .agy-account-list table.usage-accounts-table td:last-child { position: static; }
+  .agy-account-list .usage-submitted-time, .agy-account-list .usage-status { white-space: normal; }
+  .agy-account-list .usage-money { white-space: normal; overflow-wrap: anywhere; }
+}
+@media(max-width:600px) {
+  .agy-account-detail .agy-authentication .account-auth-copy { flex: 0 1 auto; }
+  .agy-daily-disabled { align-items: flex-start; flex-direction: column; padding: 20px; }
+  .agy-account-detail .usage-detail-actions { flex-wrap: wrap; }
+}

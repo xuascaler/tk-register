@@ -4,6 +4,7 @@ set -Eeuo pipefail
 backend_pid=""
 proxy_pid=""
 helper_pid=""
+agy_worker_pid=""
 
 shutdown() {
   trap '' TERM INT
@@ -16,6 +17,9 @@ shutdown() {
   if [[ -n "$backend_pid" ]]; then
     kill -TERM "$backend_pid" 2>/dev/null || true
   fi
+  if [[ -n "$agy_worker_pid" ]]; then
+    kill -TERM "$agy_worker_pid" 2>/dev/null || true
+  fi
   if [[ -n "$proxy_pid" ]]; then
     wait "$proxy_pid" 2>/dev/null || true
   fi
@@ -24,6 +28,9 @@ shutdown() {
   fi
   if [[ -n "$backend_pid" ]]; then
     wait "$backend_pid" 2>/dev/null || true
+  fi
+  if [[ -n "$agy_worker_pid" ]]; then
+    wait "$agy_worker_pid" 2>/dev/null || true
   fi
 }
 
@@ -51,8 +58,44 @@ nginx -t
 
 node /opt/tk-register-credential-helper/src/server.mjs &
 helper_pid=$!
-/usr/local/bin/tk-register-server &
+TK_REGISTER_PROCESS_ROLE=web /usr/local/bin/tk-register-server &
 backend_pid=$!
+
+# The web process exclusively owns migrations. AGY starts after readiness and
+# restarts independently: an AGY crash must not restart Claude or the web API.
+# The supervisor forwards shutdown to whichever worker/backoff child is alive.
+supervise_agy_worker() {
+  local agy_child_pid="" agy_backoff=2 agy_started_at=0 agy_finished_at=0
+  trap 'trap "" TERM INT; if [[ -n "$agy_child_pid" ]]; then kill -TERM "$agy_child_pid" 2>/dev/null || true; wait "$agy_child_pid" 2>/dev/null || true; fi; exit 0' TERM INT
+  until curl --fail --silent --max-time 2 "http://127.0.0.1:${TK_REGISTER_PORT:-3002}/tk-register/healthz" > /dev/null; do
+    sleep 1 &
+    agy_child_pid=$!
+    wait "$agy_child_pid" || true
+    agy_child_pid=""
+  done
+  while true; do
+    agy_started_at=$SECONDS
+    TK_REGISTER_PROCESS_ROLE=agy-account-sync /usr/local/bin/tk-register-server &
+    agy_child_pid=$!
+    wait "$agy_child_pid" || true
+    agy_child_pid=""
+    agy_finished_at=$SECONDS
+    if (( agy_finished_at - agy_started_at >= 60 )); then
+      agy_backoff=2
+    fi
+    echo "AGY account worker stopped; restarting independently in ${agy_backoff}s." >&2
+    sleep "$agy_backoff" &
+    agy_child_pid=$!
+    wait "$agy_child_pid" || true
+    agy_child_pid=""
+    if (( agy_backoff < 30 )); then
+      agy_backoff=$((agy_backoff * 2))
+      if (( agy_backoff > 30 )); then agy_backoff=30; fi
+    fi
+  done
+}
+supervise_agy_worker &
+agy_worker_pid=$!
 nginx -g 'daemon off;' &
 proxy_pid=$!
 

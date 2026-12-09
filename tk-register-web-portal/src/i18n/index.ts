@@ -8,6 +8,10 @@ import { tokyoAccountMessages } from './tokyo-accounts';
 import { tokyoSubmitMessages } from './tokyo-submit';
 import { proxyURLMessages } from './proxy-url';
 import { memberMessages } from './members';
+import { agyAccountMessages } from './agy-accounts';
+import { agyCommonMessages } from './agy-common';
+import { agySubmitMessages } from './agy-submit';
+import { agySubmissionMessages } from './agy-submissions';
 
 export type Language = 'zh-CN' | 'en-US';
 const preferenceKey = 'tk-register.language';
@@ -30,7 +34,8 @@ function initialLanguage(): Language {
   return preferredLanguage(saved, browser.languages?.length ? browser.languages : [browser.language]);
 }
 
-const chinese = { ...adminMessages, ...submissionMessages, ...accountMessages, ...tokyoAccountMessages, ...tokyoSubmitMessages, ...proxyURLMessages, ...commonMessages, ...memberMessages };
+// Keep existing shared translations authoritative when AGY reuses their keys.
+const chinese = { ...agyCommonMessages, ...agySubmitMessages, ...agySubmissionMessages, ...adminMessages, ...submissionMessages, ...accountMessages, ...tokyoAccountMessages, ...tokyoSubmitMessages, ...proxyURLMessages, ...commonMessages, ...memberMessages, ...agyAccountMessages };
 const language = initialLanguage();
 const instance = i18next.createInstance();
 void instance.use(initReactI18next).init({

@@ -39,6 +39,7 @@ type app struct {
 	secure                             bool
 	vendorTransport                    http.RoundTripper
 	agyOAuthClient                     func(string) (agyOAuthClient, error)
+	agyAccountCollector                agyAccountCollector
 	accountCollector                   accountCollector
 	accountPageCollector               accountPageCollector
 	accountReasonReader                accountReasonReader

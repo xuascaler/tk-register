@@ -17,8 +17,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// AGYService owns only AGY history. It never calls Claude submission, restore,
-// credential-update or synchronization services.
+// AGYService owns AGY history and account projection. It never calls Claude
+// submission, restore, credential-update or synchronization services.
 type AGYService struct {
 	Store       *Store
 	Transport   http.RoundTripper
@@ -128,7 +128,11 @@ func (v *AGYService) Create(ctx context.Context, userID uint64, input AGYCreateS
 			return err
 		}
 		execution.SubmissionID = record.ID
-		return tx.Create(&execution).Error
+		if err := tx.Create(&execution).Error; err != nil {
+			return err
+		}
+		_, err := ensureAGYSyncedAccountTx(tx, record)
+		return err
 	})
 	if err != nil {
 		if detail, exists, replayErr := replay(); exists || replayErr != nil {
@@ -334,7 +338,15 @@ func (v *AGYService) finish(record AGYSubmission, execution AGYProtocolExecution
 		if updated.RowsAffected != 1 {
 			return persistenceFailure("save_agy_submission", errors.New("AGY submission is no longer running"))
 		}
-		return nil
+		var saved AGYSubmission
+		if err := tx.First(&saved, record.ID).Error; err != nil {
+			return err
+		}
+		account, err := ensureAGYSyncedAccountTx(tx, saved)
+		if err != nil {
+			return err
+		}
+		return enqueueAGYPostSubmissionSyncTx(tx, saved, account, now)
 	})
 	if err != nil {
 		return AGYSubmissionDetail{}, vendorError(500, "AGY_RESULT_SAVE_FAILED", "The AGY request was sent, but its local result could not be confirmed. Do not resubmit; check submission history or contact an administrator.")

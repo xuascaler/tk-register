@@ -35,6 +35,8 @@ import SubmissionHistory from './submissions/SubmissionHistory';
 import SubmissionDetails from './submissions/SubmissionDetail';
 import AgyHistory, { AgySubmissionDetails } from './agy/AgyHistory';
 import OrganizationSelect from './agy/OrganizationSelect';
+import AgyAccountsWorkspace, { AgyAccountDetails } from './agy/AgyAccounts';
+import { clearAgyAccountListReturns, readAgyAccountListReturn } from './agy/account-navigation';
 import type { Organization } from './agy/types';
 import { AdminHistory, PoolAccountDetails } from './admin/AccountPool';
 import APIToken from './account/APIToken';
@@ -136,9 +138,9 @@ function readRoute(): Route {
       ? { page: 'pool-submission', id: segments[2], organization, backAccount: back.get('synced_account') || back.get('account') || undefined, backAccountUsage: !!back.get('synced_account'), raw: back.get('from') === 'raw' }
       : { page: 'pool-history', organization };
     const raw = segments[1] === 'raw-accounts';
-    return segments[2] ? { raw, page: raw || segments[3] === 'usage' ? 'pool-account-usage' : 'pool-account', id: segments[2] } : { page: 'pool-accounts', raw, accountsTab: back.get('tab') === 'list' ? 'list' : 'overview' };
+    return segments[2] ? { raw, organization: raw ? 'claude' : organization, page: raw || segments[3] === 'usage' || organization === 'agy' ? 'pool-account-usage' : 'pool-account', id: segments[2] } : { page: 'pool-accounts', raw, organization: raw ? 'claude' : organization, accountsTab: back.get('tab') === 'list' ? 'list' : 'overview' };
   }
-  if (segments[0] === 'accounts') return segments[1] ? { page: 'account-usage', id: segments[1] } : { page: 'accounts', accountsTab: new URLSearchParams(query).get('tab') === 'list' ? 'list' : 'overview' };
+  if (segments[0] === 'accounts') return segments[1] ? { page: 'account-usage', id: segments[1], organization } : { page: 'accounts', organization, accountsTab: new URLSearchParams(query).get('tab') === 'list' ? 'list' : 'overview' };
   if (segments[0] === 'submissions') return segments[1] ? { page: 'detail', id: segments[1], organization, backAccount: new URLSearchParams(query).get('account') || undefined } : { page: 'history', organization };
   if (segments[0] === 'account') return { page: 'account', settingsTab: segments[1] === 'members' ? 'members' : 'general' };
   if (segments[0] === 'config') return {
@@ -150,15 +152,25 @@ function routeHash(route: Route) {
   if (route.page === 'account') return route.settingsTab === 'members' ? '#/account/members' : '#/account';
   if (route.page === 'docs') return `#/docs${route.docTopic ? `/${route.docTopic}` : ''}${route.docTopic && route.docTopic !== 'getting-started' && route.docSection && route.docSection !== 'parameters' ? `/${route.docSection}` : ''}`;
   const poolAccountsPath = route.raw ? '#/account-pool/raw-accounts' : '#/account-pool/accounts';
-  if (route.page === 'pool-account-usage') return `${poolAccountsPath}/${encodeURIComponent(route.id || '')}/usage`;
-  if (route.page === 'pool-accounts' || route.page === 'pool-account') return `${poolAccountsPath}${route.id ? `/${encodeURIComponent(route.id)}` : route.accountsTab === 'list' ? '?tab=list' : ''}`;
+  if (route.page === 'pool-account-usage') return `${poolAccountsPath}/${encodeURIComponent(route.id || '')}/usage${route.organization === 'agy' && !route.raw ? '?organization=agy' : ''}`;
+  if (route.page === 'pool-accounts' || route.page === 'pool-account') {
+    const query = new URLSearchParams();
+    if (!route.id && route.accountsTab === 'list') query.set('tab', 'list');
+    if (route.organization === 'agy' && !route.raw) query.set('organization', 'agy');
+    return `${poolAccountsPath}${route.id ? `/${encodeURIComponent(route.id)}` : ''}${query.size ? `?${query}` : ''}`;
+  }
   if (route.page === 'pool-history' || route.page === 'pool-submission') {
     const query = new URLSearchParams();
     if (route.backAccount) { query.set(route.backAccountUsage ? 'synced_account' : 'account', route.backAccount); if (route.raw) query.set('from', 'raw'); }
     if (route.organization === 'agy') query.set('organization', 'agy');
     return `#/account-pool/submissions${route.id ? `/${encodeURIComponent(route.id)}` : ''}${query.size ? `?${query}` : ''}`;
   }
-  if (route.page === 'accounts' || route.page === 'account-usage') return `#/accounts${route.id ? `/${encodeURIComponent(route.id)}` : route.accountsTab === 'list' ? '?tab=list' : ''}`;
+  if (route.page === 'accounts' || route.page === 'account-usage') {
+    const query = new URLSearchParams();
+    if (!route.id && route.accountsTab === 'list') query.set('tab', 'list');
+    if (route.organization === 'agy') query.set('organization', 'agy');
+    return `#/accounts${route.id ? `/${encodeURIComponent(route.id)}` : ''}${query.size ? `?${query}` : ''}`;
+  }
   if (route.page === 'history' || route.page === 'detail') {
     const query = new URLSearchParams();
     if (route.backAccount) query.set('account', route.backAccount);
@@ -227,7 +239,7 @@ export default function App() {
   }, [attempt, acceptSession]);
   useEffect(() => {
     const expired = () => {
-      clearAccountListReturns();
+      clearAccountListReturns(); clearAgyAccountListReturns();
       setUser(null);
       setDirty(false);
       setCSRFToken('');
@@ -246,7 +258,7 @@ export default function App() {
     );
   function navigate(next: Route, confirmed = false, restoredList?: AccountListReturn) {
     const hash = restoredList?.hash || routeHash(next);
-    const sameList = !restoredList && !!route.raw === !!next.raw && route.page === next.page && route.accountsTab === 'list' && next.accountsTab === 'list';
+    const sameList = !restoredList && (route.organization || 'claude') === (next.organization || 'claude') && !!route.raw === !!next.raw && route.page === next.page && route.accountsTab === 'list' && next.accountsTab === 'list';
     if (hash === window.location.hash || sameList) {
       setMenuOpen(false);
       return;
@@ -256,7 +268,7 @@ export default function App() {
       setRoute(next);
       const adminChain = next.page === 'pool-account-usage' || next.page === 'pool-account' || next.page === 'pool-submission' && !!next.backAccount;
       const memberChain = next.page === 'account-usage' || next.page === 'detail' && !!next.backAccount;
-      const context = restoredList || (user && (adminChain || memberChain) ? readAccountListReturn(user.id, adminChain, next.raw) : null);
+      const context = restoredList || (user && next.organization !== 'agy' && (adminChain || memberChain) ? readAccountListReturn(user.id, adminChain, next.raw) : null);
       const leavingList = route.accountsTab === 'list' && (route.page === 'accounts' || route.page === 'pool-accounts');
       // Each new list visit and its detail chain keep separate scroll snapshots.
       // Scrolling a browser Back destination must not change an older detail's return position.
@@ -274,6 +286,12 @@ export default function App() {
     }
   }
   function backToAccountList(admin: boolean) {
+    if (route.organization === 'agy') {
+      const saved = user ? readAgyAccountListReturn(user.id, admin) : null;
+      navigate({ page: admin ? 'pool-accounts' : 'accounts', organization: 'agy', accountsTab: 'list' });
+      if (saved) window.history.replaceState(null, '', saved.hash);
+      return;
+    }
     const saved = user ? readAccountListReturn(user.id, admin, route.raw) : null;
     navigate({ page: admin ? 'pool-accounts' : 'accounts', raw: route.raw, accountsTab: 'list' }, false, saved || undefined);
   }
@@ -354,7 +372,7 @@ export default function App() {
     setError('');
     try {
       await request('/auth/logout', { method: 'POST', body: {} });
-      clearAccountListReturns();
+      clearAccountListReturns(); clearAgyAccountListReturns();
       setUser(null);
       setDirty(false);
       setCSRFToken('');
@@ -370,7 +388,7 @@ export default function App() {
     }
   }
   function passwordChanged() {
-    clearAccountListReturns();
+    clearAccountListReturns(); clearAgyAccountListReturns();
     setCSRFToken('');
     setUser(null);
     setDirty(false);
@@ -544,15 +562,15 @@ export default function App() {
             ) : route.raw && !user.is_super_admin ? (
               <><h1>{t('Super admin access required')}</h1><button className='button secondary' onClick={() => navigate({ page: 'pool-accounts' })}>{t('Back to Accounts')}</button></>
             ) : page === 'pool-accounts' ? (
-              <AccountsWorkspace key={route.raw ? 'raw-accounts' : 'admin-accounts'} raw={route.raw} userID={user.id} admin tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'pool-accounts', raw: route.raw, accountsTab })} onOpen={id => navigate({ page: 'pool-account-usage', raw: route.raw, id })} />
+              <>{!route.raw && <OrganizationSelect id='admin-accounts-organization' value={route.organization || 'claude'} onChange={organization => navigate({ page: 'pool-accounts', organization, accountsTab: route.accountsTab })} />}{route.organization === 'agy' && !route.raw ? <AgyAccountsWorkspace userID={user.id} admin tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'pool-accounts', organization: 'agy', accountsTab })} onOpen={id => navigate({ page: 'pool-account-usage', organization: 'agy', id })} /> : <AccountsWorkspace key={route.raw ? 'raw-accounts' : 'admin-accounts'} raw={route.raw} userID={user.id} admin tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'pool-accounts', raw: route.raw, accountsTab })} onOpen={id => navigate({ page: 'pool-account-usage', raw: route.raw, id })} />}</>
             ) : page === 'pool-account-usage' && route.id ? (
-              <AccountUsageDetails key={`${route.raw ? 'raw' : 'admin'}-${route.id}`} raw={route.raw} admin id={route.id} onBack={() => backToAccountList(true)} onSubmission={id => navigate({ page: 'pool-submission', id, backAccount: route.id, backAccountUsage: true, raw: route.raw })} />
+              route.organization === 'agy' && !route.raw ? <AgyAccountDetails key={`admin-agy-${route.id}`} admin id={route.id} onBack={() => backToAccountList(true)} onSubmission={id => navigate({ page: 'pool-submission', organization: 'agy', id, backAccount: route.id, backAccountUsage: true })} /> : <AccountUsageDetails key={`${route.raw ? 'raw' : 'admin'}-${route.id}`} raw={route.raw} admin id={route.id} onBack={() => backToAccountList(true)} onSubmission={id => navigate({ page: 'pool-submission', id, backAccount: route.id, backAccountUsage: true, raw: route.raw })} />
             ) : page === 'pool-account' && route.id ? (
               <PoolAccountDetails key={route.id} id={route.id} onBack={() => backToAccountList(true)} onSubmission={id => navigate({ page: 'pool-submission', id, backAccount: route.id })} />
             ) : page === 'pool-history' ? (
               <><OrganizationSelect id='admin-history-organization' value={route.organization || 'claude'} onChange={organization => navigate({ page: 'pool-history', organization })} />{route.organization === 'agy' ? <AgyHistory admin onOpen={id => navigate({ page: 'pool-submission', id, organization: 'agy' })} /> : <AdminHistory onOpen={id => navigate({ page: 'pool-submission', id })} />}</>
             ) : page === 'pool-submission' && route.id ? (
-              route.organization === 'agy' ? <AgySubmissionDetails key={`admin-agy-${route.id}`} id={route.id} admin onBack={() => navigate({ page: 'pool-history', organization: 'agy' })} /> : <SubmissionDetails key={`admin-${route.id}`} id={route.id} endpointPrefix='/admin/submissions' backLabel={route.backAccount ? t('Account details') : t('All submission history')} onBack={() => navigate(route.backAccount ? { page: route.backAccountUsage ? 'pool-account-usage' : 'pool-account', id: route.backAccount, raw: route.raw } : { page: 'pool-history' })} />
+              route.organization === 'agy' ? <AgySubmissionDetails key={`admin-agy-${route.id}`} id={route.id} admin backLabel={route.backAccount ? t('Account details') : undefined} onBack={() => navigate(route.backAccount ? { page: 'pool-account-usage', id: route.backAccount, organization: 'agy' } : { page: 'pool-history', organization: 'agy' })} /> : <SubmissionDetails key={`admin-${route.id}`} id={route.id} endpointPrefix='/admin/submissions' backLabel={route.backAccount ? t('Account details') : t('All submission history')} onBack={() => navigate(route.backAccount ? { page: route.backAccountUsage ? 'pool-account-usage' : 'pool-account', id: route.backAccount, raw: route.raw } : { page: 'pool-history' })} />
             ) : page === 'config' ? (
               <Config
                 key={route.config}
@@ -561,9 +579,9 @@ export default function App() {
                 onDirty={setDirty}
               />
             ) : page === 'accounts' ? (
-              <AccountsWorkspace userID={user.id} tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'accounts', accountsTab })} onOpen={id => navigate({ page: 'account-usage', id })} />
+              <><OrganizationSelect id='accounts-organization' value={route.organization || 'claude'} onChange={organization => navigate({ page: 'accounts', organization, accountsTab: route.accountsTab })} />{route.organization === 'agy' ? <AgyAccountsWorkspace userID={user.id} tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'accounts', organization: 'agy', accountsTab })} onOpen={id => navigate({ page: 'account-usage', organization: 'agy', id })} /> : <AccountsWorkspace userID={user.id} tab={route.accountsTab || 'overview'} onTab={accountsTab => navigate({ page: 'accounts', accountsTab })} onOpen={id => navigate({ page: 'account-usage', id })} />}</>
             ) : page === 'account-usage' && route.id ? (
-              <AccountUsageDetails key={`member-${route.id}`} id={route.id} onBack={() => backToAccountList(false)} onSubmission={id => navigate({ page: 'detail', id, backAccount: route.id })} />
+              route.organization === 'agy' ? <AgyAccountDetails key={`member-agy-${route.id}`} id={route.id} onBack={() => backToAccountList(false)} onSubmission={id => navigate({ page: 'detail', organization: 'agy', id, backAccount: route.id })} /> : <AccountUsageDetails key={`member-${route.id}`} id={route.id} onBack={() => backToAccountList(false)} onSubmission={id => navigate({ page: 'detail', id, backAccount: route.id })} />
             ) : page === 'account' ? (
               <Account user={user} status={status} tab={route.settingsTab || 'general'} onTab={settingsTab => navigate({ page:'account', settingsTab })} onViewAccounts={() => navigate({ page:'accounts', accountsTab: 'list' })} onPasswordChanged={passwordChanged} />
             ) : page === 'docs' ? (
@@ -582,7 +600,7 @@ export default function App() {
                 onSubmit={() => navigate({ page: 'submit' })}
               />}</>
             ) : page === 'detail' && route.id ? (
-              route.organization === 'agy' ? <AgySubmissionDetails key={`agy-${route.id}`} id={route.id} onBack={() => navigate({ page: 'history', organization: 'agy' })} /> : <SubmissionDetails
+              route.organization === 'agy' ? <AgySubmissionDetails key={`agy-${route.id}`} id={route.id} backLabel={route.backAccount ? t('Account details') : undefined} onBack={() => navigate(route.backAccount ? { page: 'account-usage', id: route.backAccount, organization: 'agy' } : { page: 'history', organization: 'agy' })} /> : <SubmissionDetails
                 key={route.id}
                 id={route.id}
                 backLabel={route.backAccount ? t('Account details') : t('Submission history')}

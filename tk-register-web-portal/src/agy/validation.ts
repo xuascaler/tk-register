@@ -1,3 +1,5 @@
+import { AuthFieldError } from '../submissions/validation';
+
 export const AGY_AUTH_LIMIT = 1024 * 1024;
 export const agyPlans = [{ value: 'agy/pro', label: 'pro' }, { value: 'agy/ultra', label: 'ultra' }];
 const countries: Record<string, string> = {
@@ -5,7 +7,7 @@ const countries: Record<string, string> = {
 };
 export const agyLocations = Object.entries(countries).map(([value, label]) => ({ value, label }));
 export type AgyDraft = { account: string; plan: string; register_location: string; plan_start_time: string; plan_end_time: string; proxy_url: string; remark: string; auth_json: string };
-export type AgyErrors = Partial<Record<keyof AgyDraft, string>>;
+export type AgyErrors = Partial<Record<keyof AgyDraft, string | AuthFieldError>>;
 export function emptyAgyDraft(): AgyDraft {
   return { account: '', plan: '', register_location: '', plan_start_time: '', plan_end_time: '', proxy_url: '', remark: '', auth_json: '' };
 }
@@ -31,12 +33,12 @@ export function parseAgyAuthJSON(text: string): Record<string, unknown> {
   try { value = JSON.parse(text); if (typeof value === 'string') value = JSON.parse(value); }
   catch { throw new Error('Enter a valid JSON object or upload a JSON file.'); }
   if (!object(value)) throw new Error('Auth JSON must contain an object.');
-  if (typeof value.auth_method !== 'string' || !value.auth_method.trim()) throw new Error('auth_method must be a non-empty string.');
-  if (typeof value.id_token_email !== 'string' || !validAgyEmail(value.id_token_email)) throw new Error('id_token_email must contain a valid account email.');
-  if (!object(value.token)) throw new Error('token must contain an object.');
-  for (const key of ['access_token', 'refresh_token']) if (typeof value.token[key] !== 'string' || !(value.token[key] as string).trim()) throw new Error(`token.${key} must be a non-empty string.`);
+  if (typeof value.auth_method !== 'string' || !value.auth_method.trim()) throw new AuthFieldError('{{field}} must be a non-empty string.', { field: 'auth_method' });
+  if (typeof value.id_token_email !== 'string' || !validAgyEmail(value.id_token_email)) throw new AuthFieldError('{{field}} must contain a valid account email.', { field: 'id_token_email' });
+  if (!object(value.token)) throw new AuthFieldError('{{field}} must contain an object.', { field: 'token' });
+  for (const key of ['access_token', 'refresh_token']) if (typeof value.token[key] !== 'string' || !(value.token[key] as string).trim()) throw new AuthFieldError('{{field}} must be a non-empty string.', { field: `token.${key}` });
   const expiry = value.token.expiry;
-  if (typeof expiry !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(expiry) || !validAgyDate(expiry.slice(0, 10)) || !Number.isFinite(Date.parse(expiry))) throw new Error('token.expiry must be an RFC 3339 timestamp, including its timezone.');
+  if (typeof expiry !== 'string' || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(expiry) || !validAgyDate(expiry.slice(0, 10)) || !Number.isFinite(Date.parse(expiry))) throw new AuthFieldError('{{field}} must be an RFC 3339 timestamp, including its timezone.', { field: 'token.expiry' });
   return value;
 }
 export function validateAgyDraft(draft: AgyDraft, mode: 'authorize' | 'upload'): AgyErrors {
@@ -52,7 +54,7 @@ export function validateAgyDraft(draft: AgyDraft, mode: 'authorize' | 'upload'):
     try {
       const auth = parseAgyAuthJSON(draft.auth_json);
       if (!sameAgyEmail(draft.account, String(auth.id_token_email))) errors.account = 'Account email must match id_token_email in Auth JSON.';
-    } catch (cause) { errors.auth_json = cause instanceof Error ? cause.message : 'Check the Auth JSON.'; }
+    } catch (cause) { errors.auth_json = cause instanceof AuthFieldError ? cause : cause instanceof Error ? cause.message : 'Check the Auth JSON.'; }
   }
   return errors;
 }

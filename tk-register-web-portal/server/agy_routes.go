@@ -67,6 +67,10 @@ func (a *app) agyRoutes(w http.ResponseWriter, r *http.Request, route string) bo
 	if admin {
 		route = strings.TrimPrefix(route, "admin/")
 	}
+	if route == "agy/accounts" || strings.HasPrefix(route, "agy/accounts/") {
+		a.agyAccountRoutes(w, r, user, admin, route)
+		return true
+	}
 	if !admin && (strings.HasPrefix(route, "agy/credential-flows") || route == "agy/proxy-test") {
 		a.agyCredentialRoutes(w, r, user, route)
 		return true

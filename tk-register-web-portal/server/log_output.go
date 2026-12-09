@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/natefinch/lumberjack.v2"
 )
@@ -56,6 +57,13 @@ func (w diskAndConsoleLog) Write(p []byte) (int, error) {
 
 func configureLogOutput() (func(), error) {
 	filename := os.Getenv("TK_REGISTER_LOG_FILE")
+	if os.Getenv("TK_REGISTER_PROCESS_ROLE") == "agy-account-sync" {
+		var err error
+		filename, err = agyLogFilename(filename, os.Getenv("TK_REGISTER_AGY_LOG_FILE"))
+		if err != nil {
+			return nil, err
+		}
+	}
 	if filename == "" {
 		return func() {}, nil
 	}
@@ -66,4 +74,18 @@ func configureLogOutput() (func(), error) {
 	previous := log.Writer()
 	log.SetOutput(diskAndConsoleLog{disk: disk, console: previous})
 	return func() { log.SetOutput(previous); _ = disk.Close() }, nil
+}
+
+func agyLogFilename(webFilename, configured string) (string, error) {
+	if configured != "" {
+		if webFilename != "" && filepath.Clean(configured) == filepath.Clean(webFilename) {
+			return "", errors.New("AGY and web processes must use separate log files")
+		}
+		return configured, nil
+	}
+	if webFilename == "" {
+		return "", nil
+	}
+	ext := filepath.Ext(webFilename)
+	return strings.TrimSuffix(webFilename, ext) + ".agy" + ext, nil
 }

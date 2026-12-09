@@ -34,12 +34,12 @@ export default function SubmitAccount(props: Props) {
     if (manualBusy || authorizeBusy) return;
     const current = mode === 'manual' ? manualOrganization : authorizeOrganization;
     if (value === current) return;
-    if ((mode === 'manual' ? manualDirty : authorizeDirty) && !window.confirm('Change organization? The current draft and authorization will be discarded.')) return;
+    if ((mode === 'manual' ? manualDirty : authorizeDirty) && !window.confirm(t('Change organization? The current draft and authorization will be discarded.'))) return;
     if (mode === 'manual') { setManualDirty(false); setManualOrganization(value); }
     else { setAuthorizeDirty(false); setAuthorizeOrganization(value); }
   }
   return <div className='submission-page'>
-    <div className='title-row'><div><h1>{t('Submit account')}</h1><p className='subtitle'>{(tab === 'manual' ? manualOrganization : authorizeOrganization) === 'claude' ? t('Authorize your Claude account, or upload your existing Auth JSON.') : 'Authorize your account, or upload your existing Auth JSON.'}</p></div></div>
+    <div className='title-row'><div><h1>{t('Submit account')}</h1><p className='subtitle'>{(tab === 'manual' ? manualOrganization : authorizeOrganization) === 'claude' ? t('Authorize your Claude account, or upload your existing Auth JSON.') : t('Authorize your account, or upload your existing Auth JSON.')}</p></div></div>
     <div className='authorize-page-tabs' role='tablist' aria-label={t('Submission method')}>
       <button type='button' role='tab' id='authorize-submit-tab' aria-controls='authorize-submit-panel' aria-selected={tab === 'authorize'} disabled={manualBusy || authorizeBusy} onClick={() => setTab('authorize')}>{t('Authorize & submit')}</button>
       <button type='button' role='tab' id='manual-submit-tab' aria-controls='manual-submit-panel' aria-selected={tab === 'manual'} disabled={manualBusy || authorizeBusy} onClick={() => setTab('manual')}>{t('Upload Auth JSON')}</button>
