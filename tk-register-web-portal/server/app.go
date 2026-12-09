@@ -139,6 +139,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		a.agyAccountsAPI(w, r)
 		return
 	}
+	if r.URL.Path == agyAccountLookupAPIPath {
+		a.agyAccountLookupAPI(w, r)
+		return
+	}
 	if r.URL.Path == claudeAccountLookupAPIPath {
 		a.claudeAccountLookupAPI(w, r)
 		return

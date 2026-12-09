@@ -17,7 +17,8 @@
     "test:submissions": "node tests/submissions.integration.mjs",
     "test:agy": "node tests/agy-submissions.integration.mjs",
     "test:agy-accounts": "node tests/agy-accounts.integration.mjs",
-    "test:agy-i18n": "node tests/agy-i18n.integration.mjs"
+    "test:agy-i18n": "node tests/agy-i18n.integration.mjs",
+    "test:agy-docs": "node tests/agy-docs.integration.mjs"
   },
   "dependencies": {
     "i18next": "27.2.4",

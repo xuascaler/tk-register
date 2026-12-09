@@ -60,7 +60,7 @@ The UI labels the returned `id` as **Return ID**. The backend replaces
 `温州润晨` with `xxxx` in public AGY aliases, preserving their original suffix:
 `agy-温州润晨-20261210001` becomes `agy-xxxx-20261210001`. The return ID itself
 is unchanged. Submission results, personal/admin history, execution details,
-diagnostic text and idempotent API responses use the same server-side masking.
+diagnostic text and API responses use the same server-side masking.
 History searches accept the displayed alias. Internal stored identities and
 encrypted diagnostics retain their original values for reconciliation; existing
 history is masked when read, without a database migration. Operational AGY
@@ -129,13 +129,24 @@ upstream ID and alias and diagnostic stage without SQL or credentials.
 | `failed` | Upstream explicitly rejected the submission. |
 | `unknown` | The result is unconfirmed; review the submission before taking further action. |
 
-The same user/request key and parameters return the existing result. Different
-parameters with the same key are rejected. A new key cannot bypass a running,
+Browser submissions with the same user/request key and parameters return the
+existing result. Different parameters with the same key are rejected. The
+external API generates a fresh internal request key for each request, matching
+the Claude API. A new key cannot bypass a running,
 accepted or unconfirmed AGY account for the same vendor, including across users.
 Interrupted running records are recovered to unknown after their execution
 window; recovery never schedules another outbound submit.
 
 ## TK API
+
+The separate [AGY Account Lookup API](docs/agy-account-lookup-api.md) reads one
+owned account's saved status and snapshot using `accounts:read`. It does not
+contact the supplier or start synchronization.
+
+The website reference is available at `#/docs/submit-agy-account` under
+**API documentation → Submit AGY account**. It includes Parameters, cURL example,
+Response, and Errors in English and Simplified Chinese. Examples use the current
+site origin and document the external endpoint below, not the browser routes.
 
 Browser routes use the existing TK session, CSRF checks and visibility rules:
 
@@ -154,13 +165,19 @@ The external endpoint is:
 POST /tk-register/api/v1/vendors/tk-register-0/agy/accounts
 Authorization: Bearer <TK API token>
 Content-Type: application/json
-Idempotency-Key: <unique 16-80 character key>
 ```
 
 The body contains the account parameters shown above. The token needs
 `agy:submit`; newly generated/rotated tokens include it. Existing tokens are
 not silently expanded: rotate a token to obtain the new scope. Existing
 Claude token scope checks and routes are unchanged.
+
+As with the Claude submission API, clients do not supply an idempotency key.
+TK generates the internal request key; an `Idempotency-Key` header, if supplied,
+is ignored and is not forwarded upstream. Repeating an accepted, running or
+unconfirmed account submission returns a conflict instead of replaying the
+earlier result. After an explicitly failed submission, a manual retry creates
+a new local submission record. The browser's request-key behavior is unchanged.
 
 This endpoint returns the **TK response envelope**, not an upstream pass-through.
 A handled request returns HTTP 200 with `data.submission` and `data.executions`;

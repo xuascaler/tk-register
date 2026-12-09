@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -335,7 +336,7 @@ func TestAGYConcurrentAndUncertainExchangesAreNotRepeated(t *testing.T) {
 	}
 }
 
-func TestAGYPublicAPIRequiresScopeAndIdempotencyKey(t *testing.T) {
+func TestAGYPublicAPIBindsOwnerAndDoesNotUseClientIdempotencyKey(t *testing.T) {
 	a, _, _ := fixture(t)
 	admin, _, _ := vendorSession(t, a, "agy-api-admin@example.com", "admin")
 	owner, cookie, csrf := vendorSession(t, a, "agy-api-owner@example.com", "member")
@@ -346,18 +347,24 @@ func TestAGYPublicAPIRequiresScopeAndIdempotencyKey(t *testing.T) {
 	}
 	var calls atomic.Int32
 	a.vendorTransport = vendorRoundTrip(func(r *http.Request) (*http.Response, error) {
-		calls.Add(1)
+		attempt := calls.Add(1)
 		if r.URL.Path != core.AGYSubmitPath {
 			t.Error("AGY API sent to the wrong vendor endpoint")
 		}
 		if r.Header.Get("Authorization") == "Bearer "+token.PlaintextToken {
 			t.Error("user token forwarded")
 		}
-		return remoteResponse(200, `{"id":12345,"alias":"agy-温州润晨-20261210999"}`), nil
+		if len(r.Header.Values("Idempotency-Key")) != 0 {
+			t.Error("client idempotency key forwarded upstream")
+		}
+		return remoteResponse(200, fmt.Sprintf(`{"id":%d,"alias":"agy-温州润晨-20261210%03d"}`, 12344+attempt, attempt)), nil
 	})
 	params := agyTestParameters()
-	raw, _ := json.Marshal(params)
-	call := func(key string) *httptest.ResponseRecorder {
+	call := func(parameters map[string]any, key string) *httptest.ResponseRecorder {
+		raw, err := json.Marshal(parameters)
+		if err != nil {
+			t.Fatal(err)
+		}
 		r := httptest.NewRequest("POST", agyAccountsAPIPath, strings.NewReader(string(raw)))
 		r.Header.Set("Authorization", "Bearer "+token.PlaintextToken)
 		r.Header.Set("Content-Type", "application/json")
@@ -369,35 +376,127 @@ func TestAGYPublicAPIRequiresScopeAndIdempotencyKey(t *testing.T) {
 		return w
 	}
 	requireStatus(t, request(t, a, "POST", "v1/vendors/tk-register-0/agy/accounts", params, cookie, csrf), 401)
-	requireStatus(t, call(""), 400)
 	if err := a.store.DB.Model(&core.UserAPIToken{}).Where("user_id = ?", owner.ID).Update("scope", core.ClaudeSubmitScope).Error; err != nil {
 		t.Fatal(err)
 	}
-	requireStatus(t, call("agy-api-request-001"), 403)
+	requireStatus(t, call(params, ""), 403)
+	if calls.Load() != 0 {
+		t.Fatal("unauthorized API request reached upstream")
+	}
 	if err := a.store.DB.Model(&core.UserAPIToken{}).Where("user_id = ?", owner.ID).Update("scope", core.DefaultAPITokenScope).Error; err != nil {
 		t.Fatal(err)
 	}
-	w := call("agy-api-request-001")
-	detail := assertAGYPublicIdentity(t, w, "12345", "agy-xxxx-20261210999")
-	if w.Header().Get("X-Submission-ID") == "" {
-		t.Fatal("missing submission identifier")
+	submissions := map[string]bool{}
+	for i, tc := range []struct{ account, key string }{
+		{"agy-account@example.com", ""},
+		{"agy-second@example.com", "agy-api-shared-client-key"},
+		{"agy-third@example.com", "agy-api-shared-client-key"},
+	} {
+		parameters := agyTestParameters()
+		parameters["account"] = tc.account
+		parameters["auth_json"].(map[string]any)["id_token_email"] = tc.account
+		w := call(parameters, tc.key)
+		detail := assertAGYPublicIdentity(t, w, fmt.Sprint(12345+i), fmt.Sprintf("agy-xxxx-20261210%03d", i+1))
+		if detail.Submission.Account != tc.account || submissions[detail.Submission.ID] {
+			t.Fatal("distinct API requests reused a submission or account")
+		}
+		submissions[detail.Submission.ID] = true
+		if w.Header().Get("X-Submission-ID") != detail.Submission.ID {
+			t.Fatal("missing or incorrect submission identifier")
+		}
+		duplicate := call(parameters, tc.key)
+		requireStatus(t, duplicate, 409)
+		if dataErrorCode(t, duplicate) != "ACCOUNT_ALREADY_SUBMITTED" {
+			t.Fatal("accepted account was replayed or rejected for the client key instead of account occupancy")
+		}
+		if calls.Load() != int32(i+1) {
+			t.Fatal("duplicate accepted account was sent upstream")
+		}
 	}
-	replay := assertAGYPublicIdentity(t, call("agy-api-request-001"), "12345", "agy-xxxx-20261210999")
-	if replay.Submission.ID != detail.Submission.ID {
-		t.Fatal("API replay created a different submission")
+	var saved []core.AGYSubmission
+	if err := a.store.DB.Find(&saved).Error; err != nil || len(saved) != 3 {
+		t.Fatal("API did not save one submission for each distinct account", err)
 	}
-	if calls.Load() != 1 {
-		t.Fatal("API replay sent again")
-	}
-	var saved core.AGYSubmission
-	if err := a.store.DB.First(&saved).Error; err != nil || saved.UserID != owner.ID || saved.APITokenID == nil || saved.Source != "api" {
-		t.Fatal("API attribution missing", err)
+	for _, record := range saved {
+		if record.UserID != owner.ID || record.APITokenID == nil || fmt.Sprint(*record.APITokenID) != token.Token.ID || record.Source != "api" {
+			t.Fatal("API owner or token attribution missing")
+		}
 	}
 	for _, table := range []string{"submissions", "protocol_executions", "synced_accounts", "account_post_submit_sync_jobs"} {
 		var count int64
 		if err := a.store.DB.Table(table).Count(&count).Error; err != nil || count != 0 {
 			t.Fatalf("AGY API changed Claude table %s: %d %v", table, count, err)
 		}
+	}
+}
+
+func TestAGYPublicAPINewAttemptsRetainAccountResultProtection(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		upstreamStatus int
+		firstStatus    string
+		canRetry       bool
+	}{
+		{"definite rejection", 400, "failed", true},
+		{"unconfirmed result", 503, "unknown", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _, _ := fixture(t)
+			admin, _, _ := vendorSession(t, a, "agy-retry-admin@example.com", "admin")
+			owner, _, _ := vendorSession(t, a, "agy-retry-owner@example.com", "member")
+			configuredVendor(t, a, admin.ID)
+			token, err := a.store.GenerateAPIToken(context.Background(), owner.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var calls atomic.Int32
+			a.vendorTransport = vendorRoundTrip(func(r *http.Request) (*http.Response, error) {
+				if len(r.Header.Values("Idempotency-Key")) != 0 {
+					t.Error("client idempotency key forwarded upstream")
+				}
+				if calls.Add(1) == 1 {
+					return remoteResponse(tc.upstreamStatus, `{"error":"submission unavailable"}`), nil
+				}
+				return remoteResponse(200, `{"id":12345,"alias":"agy-温州润晨-20261210999"}`), nil
+			})
+			raw, err := json.Marshal(agyTestParameters())
+			if err != nil {
+				t.Fatal(err)
+			}
+			call := func() *httptest.ResponseRecorder {
+				r := httptest.NewRequest("POST", agyAccountsAPIPath, strings.NewReader(string(raw)))
+				r.Header.Set("Authorization", "Bearer "+token.PlaintextToken)
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("Idempotency-Key", "agy-api-unchanged-client-key")
+				w := httptest.NewRecorder()
+				a.Handler().ServeHTTP(w, r)
+				return w
+			}
+			first := call()
+			requireStatus(t, first, 200)
+			initial := agyTestDetail(t, first)
+			if initial.Submission.Status != tc.firstStatus || calls.Load() != 1 {
+				t.Fatalf("unexpected initial API result: %s", initial.Submission.Status)
+			}
+			second := call()
+			wantSubmissions := int64(1)
+			if tc.canRetry {
+				retried := assertAGYPublicIdentity(t, second, "12345", "agy-xxxx-20261210999")
+				if retried.Submission.ID == initial.Submission.ID || calls.Load() != 2 {
+					t.Fatal("explicit retry after rejection reused the failed submission")
+				}
+				wantSubmissions = 2
+			} else {
+				requireStatus(t, second, 409)
+				if dataErrorCode(t, second) != "AGY_RESULT_UNCONFIRMED" || calls.Load() != 1 {
+					t.Fatal("unconfirmed account was sent again or its saved result replayed")
+				}
+			}
+			var count int64
+			if err := a.store.DB.Model(&core.AGYSubmission{}).Count(&count).Error; err != nil || count != wantSubmissions {
+				t.Fatalf("unexpected saved submission count: %d, error: %v", count, err)
+			}
+		})
 	}
 }
 

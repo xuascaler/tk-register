@@ -1,5 +1,6 @@
 import { t } from '../i18n';
-export type DocTopic = 'getting-started' | 'submit-account' | 'account-lookup' | 'daily-usage' | 'update-auth-json';
+import { agySubmitEndpoint, sampleAGYSubmission } from './agy-data';
+export type DocTopic = 'getting-started' | 'submit-account' | 'submit-agy-account' | 'account-lookup' | 'agy-account-lookup' | 'daily-usage' | 'update-auth-json';
 export type DocSection = 'parameters' | 'example' | 'response' | 'errors';
 export type EndpointTopic = Exclude<DocTopic, 'getting-started'>;
 
@@ -9,7 +10,9 @@ const accountsPath = '/vendors/tk-register-0/claude/accounts';
 export const docTopics: { id: DocTopic; label: string }[] = [
   { id: 'getting-started', label: 'Getting started' },
   { id: 'submit-account', label: 'Submit account' },
+  { id: 'submit-agy-account', label: 'Submit AGY account' },
   { id: 'account-lookup', label: 'Account lookup' },
+  { id: 'agy-account-lookup', label: 'AGY account lookup' },
   { id: 'daily-usage', label: 'Daily usage' },
   { id: 'update-auth-json', label: 'Update Auth JSON' },
 ];
@@ -22,6 +25,7 @@ export const docSections: { id: DocSection; label: string }[] = [
 ];
 
 export const endpoints = {
+  'submit-agy-account': agySubmitEndpoint,
   'submit-account': {
     title: 'Submit an account',
     method: 'POST',
@@ -39,6 +43,15 @@ export const endpoints = {
     scope: 'accounts:read',
     limit: '600 requests / minute',
     note: 'Reads saved data. Collection runs every 300 seconds by default when enabled; administrators can change the interval in seconds. This request does not start a new collection.',
+  },
+  'agy-account-lookup': {
+    title: 'Look up an AGY account',
+    method: 'GET',
+    path: '/vendors/tk-register-0/agy/accounts/lookup',
+    description: 'Read one owned AGY account’s saved status, usage windows, token totals, and cumulative spend.',
+    scope: 'accounts:read',
+    limit: '600 requests / minute',
+    note: 'Reads saved AGY account data only. It does not contact the supplier or start synchronization. Existing tokens with accounts:read can use this endpoint; agy:submit is not required. The per-user limit is separate from Claude lookups and submissions.',
   },
   'daily-usage': {
     title: 'Read daily usage',
@@ -70,6 +83,11 @@ export type FieldDefinition = {
 export const lookupFields: FieldDefinition[] = [
   { name: 'username', type: 'string', required: true, description: 'Your TK Register login email: a valid ASCII email address of at most 50 bytes. It must match the token’s owner, including when that user is an administrator.' },
   { name: 'account', type: 'string', required: true, description: 'The submitted Claude account login ID or email, not its alias or an account ID. Maximum 254 UTF-8 bytes; no internal Unicode whitespace or control characters.' },
+];
+
+export const agyLookupFields: FieldDefinition[] = [
+  lookupFields[0],
+  { name: 'account', type: 'string', required: true, description: 'The submitted AGY account email, not its alias, Return ID, or platform account ID. Maximum 254 UTF-8 bytes after trimming; no internal Unicode whitespace or control characters.' },
 ];
 
 export const dailyUsageFields: FieldDefinition[] = [
@@ -180,6 +198,13 @@ export const lookupResponseFields: FieldDefinition[] = [
   { name: 'interval_seconds', type: 'integer', description: 'Current configured collection interval in seconds. Default: 300. This value alone does not indicate that collection is enabled.' },
 ];
 
+export const agyLookupResponseFields: FieldDefinition[] = lookupResponseFields.map(field => {
+  if (field.name === 'plan') return { ...field, description: 'The saved AGY plan, such as agy/pro or agy/ultra.' };
+  if (field.name === 'remote_id') return { ...field, description: 'The Return ID from the AGY submission response, encoded as a string. This is separate from platform_account_id.' };
+  if (field.name === 'platform_account_id') return { ...field, description: 'The platform account ID obtained by AGY website synchronization, for example 41169. Null before a platform account is identified.' };
+  return field;
+});
+
 export const snapshotFields = (rate: number): FieldDefinition[] => [
   { name: 'id', type: 'string', description: 'Snapshot record ID.' },
   { name: 'account_id', type: 'string', description: 'Stable local account ID; matches data.id.' },
@@ -203,6 +228,13 @@ export const snapshotFields = (rate: number): FieldDefinition[] => [
   { name: 'data_source', type: 'string', description: 'website for this vendor integration.' },
 ];
 
+export const agySnapshotFields = (rate: number): FieldDefinition[] => [
+  ...snapshotFields(rate).map(field => field.name === 'upstream_error_message'
+    ? { ...field, description: 'The saved AGY supplier failure reason, sanitized by the backend. Null when unavailable. This describes the supplier account, not a failed TK collection request; see last_error for collection failures.' }
+    : field),
+  { name: 'collection_interval_seconds', type: 'integer', description: 'Optional collection interval recorded with this snapshot, in seconds. Older snapshots may omit it. interval_seconds at the top level is the current configuration.' },
+];
+
 export type ErrorDefinition = { status: string; code: string; description: string };
 const sharedErrors: ErrorDefinition[] = [
   { status: '401', code: 'INVALID_API_TOKEN', description: 'The token is missing, invalid, revoked, or expired, or the user cannot authenticate. Supply an active personal token.' },
@@ -217,6 +249,12 @@ export const lookupErrors: ErrorDefinition[] = [
   { status: '429', code: 'RATE_LIMITED', description: 'The per-user limit of 600 lookup requests per minute has been reached. Wait for Retry-After before trying again.' },
   { status: '503', code: 'UNAVAILABLE', description: 'A required database or Redis service is unavailable. Retry with a delay.' },
 ];
+
+export const agyLookupErrors: ErrorDefinition[] = lookupErrors.map(error => {
+  if (error.code === 'ACCOUNT_NOT_FOUND') return { ...error, description: 'No matching owned AGY account. A different owner’s username or account, including a member’s account, produces the same response.' };
+  if (error.code === 'RATE_LIMITED') return { ...error, description: 'The per-user limit of 600 AGY lookups per minute has been reached. It is separate from Claude lookup and submission limits. Wait for Retry-After before trying again.' };
+  return error;
+});
 
 export const dailyUsageErrors: ErrorDefinition[] = [
   { status: '400', code: 'INVALID_REQUEST', description: 'Send exactly username, accounts, and date, each once, in one JSON object. Rejects query parameters, unsupported or duplicate JSON fields, invalid identifiers, an empty accounts array, and more than 100 entries before deduplication.' },
@@ -309,14 +347,14 @@ export const sampleDailyUsage = {
 
 export function curlExample(topic: EndpointTopic, baseURL: string) {
   const url = baseURL + endpoints[topic].path;
-  if (topic === 'account-lookup') {
+  if (topic === 'account-lookup' || topic === 'agy-account-lookup') {
     return [
       'curl --silent --show-error --include --get \\',
       `  '${url}' \\`,
       '  -H "Authorization: Bearer ${TK_REGISTER_API_TOKEN}" \\',
       "  -H 'Accept: application/json' \\",
       "  --data-urlencode 'username=member@example.com' \\",
-      "  --data-urlencode 'account=claude.user@example.com'",
+      topic === 'agy-account-lookup' ? "  --data-urlencode 'account=agy.user@example.com'" : "  --data-urlencode 'account=claude.user@example.com'",
     ].join('\n');
   }
   return [
@@ -325,7 +363,7 @@ export function curlExample(topic: EndpointTopic, baseURL: string) {
     '  -H "Authorization: Bearer ${TK_REGISTER_API_TOKEN}" \\',
     "  -H 'Content-Type: application/json' \\",
     "  --data-binary @- <<'JSON'",
-    JSON.stringify(topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
+    JSON.stringify(topic === 'submit-agy-account' ? sampleAGYSubmission : topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
     'JSON',
   ].join('\n');
 }
@@ -367,6 +405,27 @@ export const lookupResponse = (rate: number) => ({
     interval_seconds: 300,
   },
 });
+
+export function agyLookupResponse(rate: number) {
+  const example = lookupResponse(rate);
+  return {
+    ...example,
+    data: {
+      ...example.data,
+      account: 'agy.user@example.com',
+      plan: 'agy/pro',
+      remote_id: '860077',
+      platform_account_id: '41169',
+      snapshot: {
+        ...example.data.snapshot,
+        platform_account_id: '41169',
+        upstream_status_raw: 'active',
+        upstream_error_message: null,
+        collection_interval_seconds: 300,
+      },
+    },
+  };
+}
 
 export const authJSONUpdateResponse = (rate: number) => ({
   success: true,

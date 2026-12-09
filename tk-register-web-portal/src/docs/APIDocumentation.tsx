@@ -7,9 +7,14 @@ import {
   dailyUsageErrors, dailyUsageFields, dailyUsageResponse, dailyUsageResponseFields,
   dailyUsageSummaryFields, dailyUsageAccountFields, dailyUsageModelFields,
   lookupErrors, lookupFields, lookupResponse, lookupResponseFields, optionalSubmissionFields,
+  agyLookupErrors, agyLookupFields, agyLookupResponse, agyLookupResponseFields, agySnapshotFields,
   snapshotFields, submissionErrors, submissionFields,
   type DocSection, type DocTopic, type EndpointTopic, type ErrorDefinition, type FieldDefinition,
 } from './data';
+import {
+  agySubmissionFields, agyOptionalSubmissionFields, agyAuthenticationFields,
+  agySubmissionResponseFields, agySubmissionErrors, agySubmissionResponse,
+} from './agy-data';
 import './api-docs.css';
 import { errorMessage, request } from '../api';
 import { ErrorNotice, Loading } from '../ui';
@@ -149,7 +154,9 @@ function DocumentationIndex({ baseURL, onNavigate, onManageToken, onFeedback }: 
       <div className='api-docs-section-heading'><h2 id='api-docs-reference-title'>{t("API reference")}</h2><span>{Object.keys(endpoints).length} {t("endpoints")}</span></div>
       <div className='api-docs-api-list'>
         <EndpointLink topic='submit-account' onNavigate={onNavigate} />
+        <EndpointLink topic='submit-agy-account' onNavigate={onNavigate} />
         <EndpointLink topic='account-lookup' onNavigate={onNavigate} />
+        <EndpointLink topic='agy-account-lookup' onNavigate={onNavigate} />
         <EndpointLink topic='daily-usage' onNavigate={onNavigate} />
         <EndpointLink topic='update-auth-json' onNavigate={onNavigate} />
       </div>
@@ -173,15 +180,19 @@ function GettingStarted({ baseURL, onNavigate, onManageToken, onFeedback }: Navi
     <BaseURL baseURL={baseURL} onFeedback={onFeedback} />
     <section className='api-docs-content-block'>
       <h2>{t("Access and limits")}</h2>
-      <p>{t("New tokens include the three scopes below. Existing tokens gain Auth JSON update access automatically without changing their value. You do not need to regenerate your token or update your scripts.")}</p>
+      <p>{t('New tokens include the scopes below. Existing tokens receive Claude Auth JSON update access automatically without changing their value.')}</p>
+      <AGYTokenPermissions />
       <p>{t("The existing")} <code>accounts:read</code> {t("scope covers both Account lookup and Daily usage. A valid token with this scope already has access to the new endpoint; no new token is needed.")}</p>
+      <p>{t('AGY account lookup also uses accounts:read. Existing tokens with this permission can read their own AGY accounts without regeneration or agy:submit access.')}</p>
       <p>{t("Requests using different tokens for the same user share that user’s limits.")}</p>
       <table className='api-docs-table api-docs-limits-table'>
         <caption className='sr-only'>{t("API scopes and per-user rate limits")}</caption>
         <thead><tr><th scope='col'>{t("Endpoint")}</th><th scope='col'>{t("Scope and limit")}</th></tr></thead>
         <tbody>
           <tr><th scope='row'><DocLink topic='submit-account' onNavigate={onNavigate}>{t("Submit account")}</DocLink></th><td><code>claude:submit</code><p>{t("100 requests per minute per user, shared with the web submission form.")}</p></td></tr>
+          <tr><th scope='row'><DocLink topic='submit-agy-account' onNavigate={onNavigate}>{t('Submit AGY account')}</DocLink></th><td><code>agy:submit</code><p>{t('100 requests per minute per user, shared with the AGY web form. Separate from Claude submission limits.')}</p></td></tr>
           <tr><th scope='row'><DocLink topic='account-lookup' onNavigate={onNavigate}>{t("Account lookup")}</DocLink></th><td><code>accounts:read</code><p>{t("600 requests per minute per user, separate from the submission limit.")}</p></td></tr>
+          <tr><th scope='row'><DocLink topic='agy-account-lookup' onNavigate={onNavigate}>{t('AGY account lookup')}</DocLink></th><td><code>accounts:read</code><p>{t('600 AGY lookup requests per minute per user, separate from Claude lookups and all submission limits.')}</p></td></tr>
           <tr><th scope='row'><DocLink topic='daily-usage' onNavigate={onNavigate}>{t("Daily usage")}</DocLink></th><td><code>accounts:read</code><p>{t("60 requests per minute per user, separate from account lookups and submissions. Up to 100 account identifiers per request.")}</p></td></tr>
           <tr><th scope='row'><DocLink topic='update-auth-json' onNavigate={onNavigate}>{t("Update Auth JSON")}</DocLink></th><td><code>claude:auth-json:update</code><p>{t("100 requests per minute per user, shared with web Auth JSON updates. Separate from account submissions.")}</p></td></tr>
         </tbody>
@@ -190,21 +201,107 @@ function GettingStarted({ baseURL, onNavigate, onManageToken, onFeedback }: Navi
     </section>
     <section className='api-docs-content-block'>
       <h2>{t("Choose the response contract")}</h2>
-      <p>{t("Submissions return the vendor’s status, content type, and response body, with the vendor name masked in")} <code>alias</code> {t("and any echoed shared credential redacted. Lookups, Daily usage, and Auth JSON updates return TK Register’s")} <code>success</code> / <code>data</code> {t("JSON envelope.")}</p>
+      <p>{t('Claude submissions return the vendor’s status, content type, and response body, with the vendor name masked in')} <code>alias</code> {t("and any echoed shared credential redacted. Lookups, Daily usage, and Auth JSON updates return TK Register’s")} <code>success</code> / <code>data</code> {t("JSON envelope.")}</p>
+      <p>{t('AGY submissions return the TK JSON envelope. HTTP 200 and success: true mean the request was handled; check data.submission.status for the actual submission outcome.')}</p>
       <p>{t("Account lookup reads saved snapshots and does not refresh supplier data. Use the returned collection timestamps when displaying account status or usage.")}</p>
       <p>{t("Daily usage reads saved bills for one completed Beijing calendar day. Account availability is reported separately within a successful batch response; missing bills are not zero-cost bills.")}</p>
       <p>{t("A confirmed Auth JSON update returns")} <code>updated: true</code> {t("with")} <code>refresh_status: not_requested</code>{t(". It does not trigger extra account collections. Status and usage are collected by the existing background schedule. The returned account contains saved database data; it does not prove a post-update collection has completed. The credential write is never repeated automatically.")}</p>
     </section>
     <div className='api-docs-next-links'>
       <DocLink topic='submit-account' onNavigate={onNavigate}>{t("Submit an account")} <ArrowRight aria-hidden='true' /></DocLink>
+      <DocLink topic='submit-agy-account' onNavigate={onNavigate}>{t('Submit an AGY account')} <ArrowRight aria-hidden='true' /></DocLink>
       <DocLink topic='account-lookup' onNavigate={onNavigate}>{t("Look up an account")} <ArrowRight aria-hidden='true' /></DocLink>
+      <DocLink topic='agy-account-lookup' onNavigate={onNavigate}>{t('Look up an AGY account')} <ArrowRight aria-hidden='true' /></DocLink>
       <DocLink topic='daily-usage' onNavigate={onNavigate}>{t("Read daily usage")} <ArrowRight aria-hidden='true' /></DocLink>
       <DocLink topic='update-auth-json' onNavigate={onNavigate}>{t("Update Auth JSON")} <ArrowRight aria-hidden='true' /></DocLink>
     </div>
   </div>;
 }
 
+function AGYTokenPermissions() {
+  return <>
+    <p>{t('AGY submissions require agy:submit. New or regenerated tokens include this scope; older tokens do not gain it automatically. A valid token without this scope receives 403 INSUFFICIENT_SCOPE.')}</p>
+    <p>{t('If your token lacks AGY access, regenerate it in Account settings. Regeneration immediately invalidates the old token; update every script that uses it, including existing Claude integrations.')}</p>
+  </>;
+}
+
+function AGYParameters({ onNavigate }: Navigation) {
+  return <>
+    <div className='api-docs-auth-line'><LockKeyhole aria-hidden='true' /><span>{t('Authentication')}</span><code>Authorization: Bearer YOUR_TOKEN</code>
+      <DocLink topic='getting-started' onNavigate={onNavigate} className='api-docs-text-link'>{t('View guide')} <ArrowRight aria-hidden='true' /></DocLink>
+    </div>
+    <section className='api-docs-content-block'><h3>{t('JSON body')}</h3>
+      <p>{t('Send one JSON object with Content-Type: application/json. The request body must be 3 MiB or smaller. Do not add query parameters.')}</p>
+      <FieldTable fields={agySubmissionFields} label={t('Required AGY submission fields')} />
+      <p>{t('The account belongs to the token owner, including when the owner is an administrator. Do not send username, user_id, password, register_time, or other unsupported top-level fields.')}</p>
+      <p>{t('The server generates a request identifier for every API call. Idempotency-Key is not required and is ignored if supplied.')}</p>
+    </section>
+    <details className='api-docs-disclosure'><summary>{t('Auth JSON field requirements')} <span>auth_json</span></summary>
+      <div className='api-docs-disclosure-body'>
+        <p>{t('Auth JSON must be an object or a JSON string containing one object, at most 1 MiB. Additional fields inside it are preserved. The fields below are required; token fields are nested inside the token object.')}</p>
+        <FieldTable fields={agyAuthenticationFields} label={t('Required AGY Auth JSON fields')} />
+      </div>
+    </details>
+    <details className='api-docs-disclosure'><summary>{t('Optional parameters')}</summary>
+      <div className='api-docs-disclosure-body'><FieldTable fields={agyOptionalSubmissionFields} label={t('Optional AGY submission fields')} showOptional /></div>
+    </details>
+    <section className='api-docs-content-block'><h3>{t('AGY token access')}</h3><AGYTokenPermissions /></section>
+  </>;
+}
+
+function AGYSubmissionResponse({ onFeedback }: { onFeedback: CopyFeedback }) {
+  return <>
+    <section className='api-docs-content-block'><h3>{t('Check the submission outcome')}</h3>
+      <p><strong>{t('HTTP 200 and success: true do not mean the upstream accepted the account.')}</strong> {t('Treat the submission as accepted only when data.submission.status is accepted. Acceptance does not mean the account is active.')}</p>
+      <p>{t('The examples below show selected fields. The full response also includes submission metadata and sanitized execution details. Credential values are not returned.')}</p>
+      <CodeBlock title={t('JSON · Accepted response excerpt')} text={JSON.stringify(agySubmissionResponse('accepted'), null, 2)} onFeedback={onFeedback} />
+      <ul className='api-docs-bullets'>
+        <li><code>accepted</code> — {t('The upstream returned a valid Return ID and alias. Account status is collected separately.')}</li>
+        <li><code>failed</code> — {t('The attempt failed, either before sending or because the upstream explicitly rejected it. Review the execution code and message before a manual retry.')}</li>
+        <li><code>unknown</code> — {t('The upstream outcome could not be confirmed. Check Submission history or contact an administrator; do not submit the account again.')}</li>
+        <li><code>running</code> — {t('The submission has not finished. Check Submission history instead of starting another submission.')}</li>
+      </ul>
+    </section>
+    <details className='api-docs-disclosure'><summary>{t('Failed and unconfirmed responses')} <span>HTTP 200</span></summary>
+      <div className='api-docs-disclosure-body'>
+        <p>{t('An upstream rejection or unconfirmed result can still return HTTP 200 from TK. Inspect data.submission.status and data.executions; an upstream HTTP status, when available, is stored in executions[].http_status.')}</p>
+        <CodeBlock title={t('JSON · Failed response excerpt')} text={JSON.stringify(agySubmissionResponse('failed'), null, 2)} onFeedback={onFeedback} />
+        <CodeBlock title={t('JSON · Unknown response excerpt')} text={JSON.stringify(agySubmissionResponse('unknown'), null, 2)} onFeedback={onFeedback} />
+      </div>
+    </details>
+    <section className='api-docs-content-block'><h3>{t('Submission history and identifiers')}</h3>
+      <FieldTable fields={agySubmissionResponseFields} label={t('AGY submission response fields')} />
+      <p>{t('X-Submission-ID identifies the local submission record. remote_id is the upstream Return ID, not the platform account ID obtained by later account synchronization.')}</p>
+      <p>{t('Public aliases use the same server-side masking as AGY history, for example agy-xxxx-20261210001. The original alias suffix is preserved.')}</p>
+    </section>
+    <section className='api-docs-content-block'><h3>{t('After acceptance')}</h3>
+      <p>{t('An accepted API submission appears in AGY Submission history with source api and schedules five background account observations. The first starts no earlier than ten seconds after acceptance. The response does not wait for these observations; they only read account data and never repeat submission.')}</p>
+      <p>{t('Use Accounts to view the latest collected status and usage. An accepted submission alone does not guarantee that account binding or synchronization has succeeded.')}</p>
+    </section>
+  </>;
+}
+
+function AGYErrors({ onFeedback }: { onFeedback: CopyFeedback }) {
+  return <>
+    <section className='api-docs-content-block'><h3>{t('Error responses')}</h3>
+      <p>{t('TK authentication, request validation, conflict and persistence errors use a non-2xx HTTP status with success: false and a top-level code. Handle the code rather than depending on exact message wording.')}</p>
+      <CodeBlock title={t('JSON · Local error example')} text={JSON.stringify({ success: false, code: 'INVALID_PARAMETERS', message: 'Choose a supported AGY plan.' }, null, 2)} onFeedback={onFeedback} />
+      <ErrorTable errors={agySubmissionErrors} />
+      <p>{t('The current AGY decoder returns 400 INVALID_REQUEST for request bodies larger than 3 MiB. Oversized or invalid Auth JSON is reported as 400 INVALID_PARAMETERS.')}</p>
+      <p>{t('An upstream rejection or unconfirmed result can still return HTTP 200 from TK. Inspect data.submission.status and data.executions; an upstream HTTP status, when available, is stored in executions[].http_status.')}</p>
+    </section>
+    <section className='api-docs-content-block'><h3>{t('Rate limits and retries')}</h3>
+      <p>{t('100 requests per minute per user, shared with the AGY web form. Separate from Claude submission limits.')}</p>
+      <p>{t('For a local 429 RATE_LIMITED response, wait for Retry-After or the JSON retry_after value, both in seconds, before another request.')}</p>
+      <p>{t('Repeated submissions for an accepted, running or unconfirmed account return 409 instead of replaying the previous result. Changing or omitting Idempotency-Key does not bypass this check.')}</p>
+      <p>{t('After an explicit failure, a manual retry creates a new submission record. Do not automatically retry after a timeout, connection loss or unknown result; the account may already exist upstream.')}</p>
+      <p>{t('Keep X-Request-ID and X-Submission-ID when available, and check AGY Submission history when asking for support. A result-save error does not prove that the upstream rejected the account.')}</p>
+    </section>
+  </>;
+}
+
 function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }) {
+  if (topic === 'submit-agy-account') return <AGYParameters onNavigate={onNavigate} />;
   if (topic === 'daily-usage') return <>
     <div className='api-docs-auth-line'><LockKeyhole aria-hidden='true' /><span>{t("Authentication")}</span><code>Authorization: Bearer YOUR_TOKEN</code><DocLink topic='getting-started' onNavigate={onNavigate} className='api-docs-text-link'>{t("View guide")} <ArrowRight aria-hidden='true' /></DocLink></div>
     <section className='api-docs-content-block'><h3>{t("JSON body")}</h3>
@@ -217,7 +314,8 @@ function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }
       <p>{t("A missing account and an account outside your scope both return")} <code>not_found</code> {t("within the batch. An owned account with no saved bill for the date returns")} <code>no_data</code>{t(". Neither case starts a new collection.")}</p>
     </section>
   </>;
-  const lookup = topic === 'account-lookup';
+  const agyLookup = topic === 'agy-account-lookup';
+  const lookup = topic === 'account-lookup' || agyLookup;
   const update = topic === 'update-auth-json';
   return <>
     <div className='api-docs-auth-line'><LockKeyhole aria-hidden='true' /><span>{t("Authentication")}</span><code>Authorization: Bearer YOUR_TOKEN</code>
@@ -225,14 +323,18 @@ function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }
     </div>
     <div className='api-docs-content-block'><h3>{lookup ? t("Query parameters") : t("JSON body")}</h3>
       <p>{lookup ? t("Send exactly these two parameters, each once, in the URL query string. Do not send a request body or any other query parameters.") : t("Send one JSON object with Content-Type: application/json. The request body must be 3 MiB or smaller. Do not add query parameters.")}</p>
-      <FieldTable fields={lookup ? lookupFields : update ? authJSONUpdateFields : submissionFields} label={lookup ? t("Required lookup query parameters") : update ? t("Required Auth JSON update fields") : t("Required submission fields")} />
+      <FieldTable fields={agyLookup ? agyLookupFields : lookup ? lookupFields : update ? authJSONUpdateFields : submissionFields} label={lookup ? t("Required lookup query parameters") : update ? t("Required Auth JSON update fields") : t("Required submission fields")} />
       {!lookup && !update && <p>{t("String limits use UTF-8 bytes. Submission values are not automatically trimmed; nonempty required strings cannot consist only of whitespace. Omit unused optional fields instead of sending")} <code>null</code>.</p>}
       {update && <p>{t("The server finds your account by user, vendor, and exact normalized account name.")} <code>auth_json.email</code> {t("must match that account after trimming and case normalization. Do not send a supplier record ID, password, plan, or any other top-level field.")}</p>}
     </div>
     {lookup ? <section className='api-docs-content-block'>
       <h3>{t("Exact account matching")}</h3>
-      <p>{t("Both identifiers are trimmed and matched case-insensitively. Use the TK Register user’s email for")} <code>username</code> {t("and the submitted Claude login for")} <code>account</code>.</p>
+      <p>{t("Both identifiers are trimmed and matched case-insensitively. Use the TK Register user’s email for")} <code>username</code> {agyLookup ? t('and the submitted AGY email for') : t("and the submitted Claude login for")} <code>account</code>.</p>
       <p>{t("URL-encode both values, especially email addresses containing")} <code>+</code>{t(". The cURL example uses")} <code>--data-urlencode</code> {t("for this. Aliases, partial matches, and another user’s email are not supported.")}</p>
+      {agyLookup && <>
+        <p>{t('Only accounts submitted by the token owner can be read. Administrator and member visibility in the website does not expand this API permission. A missing account and an inaccessible account both return 404 ACCOUNT_NOT_FOUND.')}</p>
+        <p>{t('AGY account lookup also uses accounts:read. Existing tokens with this permission can read their own AGY accounts without regeneration or agy:submit access.')}</p>
+      </>}
     </section> : <>
       <details className='api-docs-disclosure'><summary>{t("Auth JSON field requirements")} <span>{t("13 fields")}</span></summary>
         <div className='api-docs-disclosure-body'><p>{t("Every key below must be present. All required string values except")} <code>id_token</code> {t("must be nonempty. Each listed string is limited to 16,384 UTF-8 bytes; device IDs have the separate limits shown below.")}</p>
@@ -250,11 +352,12 @@ function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }
 
 function CurlExample({ topic, baseURL, onFeedback }: { topic: EndpointTopic; baseURL: string; onFeedback: CopyFeedback }) {
   return <>
-    <section className='api-docs-content-block'><h3>{topic === 'daily-usage' ? t("Read one day of account bills") : topic === 'account-lookup' ? t("Find your submitted account") : topic === 'update-auth-json' ? t("Replace an account’s Auth JSON") : t("Submit a Claude account")}</h3>
-      <p>{t("Set your personal token in your shell, then run the request. All account values and credentials below are placeholders; replace them before use")}{topic === 'submit-account' ? t(", including the sample dates") : ''}.</p>
+    <section className='api-docs-content-block'><h3>{topic === 'submit-agy-account' ? t('Submit an AGY account') : topic === 'agy-account-lookup' ? t('Find your submitted AGY account') : topic === 'daily-usage' ? t("Read one day of account bills") : topic === 'account-lookup' ? t("Find your submitted account") : topic === 'update-auth-json' ? t("Replace an account’s Auth JSON") : t("Submit a Claude account")}</h3>
+      <p>{t("Set your personal token in your shell, then run the request. All account values and credentials below are placeholders; replace them before use")}{topic === 'submit-account' || topic === 'submit-agy-account' ? t(", including the sample dates") : ''}.</p>
       <CodeBlock title={t("Token environment variable")} text="export TK_REGISTER_API_TOKEN='YOUR_TOKEN'" onFeedback={onFeedback} />
       <CodeBlock title={t("cURL request")} text={curlExample(topic, baseURL)} onFeedback={onFeedback} />
-      <p>{topic === 'daily-usage' ? t("Replace username with your TK Register email and accounts with your submitted Claude identifiers. Choose yesterday or an earlier date in Beijing time. The POST reads saved daily bills only; it does not submit accounts or fetch new bills.") : topic === 'account-lookup' ? t("username identifies your TK Register login. account identifies the Claude account you submitted. This request reads saved data only.") : topic === 'update-auth-json' ? t("This changes the account’s credentials at the supplier. username is your TK Register email; account and auth_json.email identify the Claude account. Replace every credential placeholder and sample timestamp. TK Register sends the write once and does not automatically retry it.") : t("The request sends account credentials and can create a real vendor submission. TK Register does not retry the request automatically.")}</p>
+      {topic === 'submit-agy-account' && <p>{t('Use your TK API token in the header and your Google account credentials in auth_json. The account email must match auth_json.id_token_email. No Idempotency-Key header is needed.')}</p>}
+      <p>{topic === 'agy-account-lookup' ? t('username identifies your TK Register login. account identifies the AGY email you submitted. This GET reads saved data only and does not submit, synchronize, or contact the supplier.') : topic === 'daily-usage' ? t("Replace username with your TK Register email and accounts with your submitted Claude identifiers. Choose yesterday or an earlier date in Beijing time. The POST reads saved daily bills only; it does not submit accounts or fetch new bills.") : topic === 'account-lookup' ? t("username identifies your TK Register login. account identifies the Claude account you submitted. This request reads saved data only.") : topic === 'update-auth-json' ? t("This changes the account’s credentials at the supplier. username is your TK Register email; account and auth_json.email identify the Claude account. Replace every credential placeholder and sample timestamp. TK Register sends the write once and does not automatically retry it.") : t("The request sends account credentials and can create a real vendor submission. TK Register does not retry the request automatically.")}</p>
     </section>
     <details className='api-docs-disclosure'><summary>{t("Using a self-signed certificate")}</summary><div className='api-docs-disclosure-body'><p>{t("The examples use normal TLS certificate verification. For a deployment whose self-signed certificate you intentionally trust, you can add")} <code>--insecure</code> {t("to cURL. Omit this option when using a trusted certificate.")}</p></div></details>
   </>;
@@ -284,14 +387,15 @@ function CurrencyDocumentation({ children }: { children: (rate: number) => React
   return children(rate);
 }
 
-function LookupResponse({ onFeedback, rate }: { onFeedback: CopyFeedback; rate: number }) {
+function LookupResponse({ onFeedback, rate, agy = false }: { onFeedback: CopyFeedback; rate: number; agy?: boolean }) {
   return <>
     <section className='api-docs-content-block'><h3>{t("200 · Account found")}</h3>
       <p>{t("Returns the latest saved account data. IDs are strings. A successful lookup means the local account was found; it does not mean the vendor account is active.")}</p>
-      <CodeBlock title={t("JSON · Example response")} text={JSON.stringify(lookupResponse(rate), null, 2)} onFeedback={onFeedback} />
+      <CodeBlock title={t("JSON · Example response")} text={JSON.stringify(agy ? agyLookupResponse(rate) : lookupResponse(rate), null, 2)} onFeedback={onFeedback} />
+      {agy && <p>{t('remote_id is the Return ID received when submitting the AGY account. platform_account_id is the separate platform ID obtained during synchronization. All IDs are strings; this lookup does not return an alias.')}</p>}
     </section>
-    <details className='api-docs-disclosure'><summary>{t("Response fields")} <span>data</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={lookupResponseFields} label={t("Fields in response data")} /></div></details>
-    <details className='api-docs-disclosure'><summary>{t("Snapshot fields")} <span>data.snapshot</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={snapshotFields(rate)} label={t("Fields in the saved snapshot")} /></div></details>
+    <details className='api-docs-disclosure'><summary>{t("Response fields")} <span>data</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={agy ? agyLookupResponseFields : lookupResponseFields} label={t("Fields in response data")} /></div></details>
+    <details className='api-docs-disclosure'><summary>{t("Snapshot fields")} <span>data.snapshot</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={agy ? agySnapshotFields(rate) : snapshotFields(rate)} label={t("Fields in the saved snapshot")} /></div></details>
     <section className='api-docs-content-block'><h3>{t("Freshness and missing data")}</h3>
       <ul className='api-docs-bullets'>
         <li><strong>{t("No collection yet:")}</strong> <code>snapshot</code> {t("is")} <code>null</code>{t(". Show unavailable values as “—”; do not infer zero.")}</li>
@@ -301,6 +405,7 @@ function LookupResponse({ onFeedback, rate }: { onFeedback: CopyFeedback; rate: 
       </ul>
       <p>{t("Repeating a lookup does not make the snapshot newer. A new accepted vendor identity or plan can start a new account lifetime; older snapshots are not returned as its latest data.")}</p>
       <p>{t("This endpoint returns one saved snapshot, not a historical time series or billing query. Token totals and spend are cumulative, not the amount used since your previous request.")}</p>
+      {agy && <p>{t('An owned AGY account can be found even when its latest submission failed. submission_status describes that submission; snapshot.account_status describes the saved supplier status. An account without a successful collection returns snapshot: null.')}</p>}
       <p>{t("The response excludes passwords,")} <code>auth_json</code>{t(", personal tokens, and vendor credentials.")}</p>
     </section>
   </>;
@@ -388,17 +493,19 @@ function Errors({ topic, onFeedback }: { topic: EndpointTopic; onFeedback: CopyF
       <p>{t("The limit is 60 requests per minute per user, separate from account lookup and submission limits. A")} <code>429 RATE_LIMITED</code> {t("response includes")} <code>Retry-After</code> {t("and JSON")} <code>retry_after</code>{t(", both in seconds. Wait that long before another request.")}</p>
     </section>
   </>;
-  const lookup = topic === 'account-lookup';
+  const agyLookup = topic === 'agy-account-lookup';
+  const lookup = topic === 'account-lookup' || agyLookup;
   const update = topic === 'update-auth-json';
   const example = lookup ? { success: false, code: 'ACCOUNT_NOT_FOUND', message: 'The account could not be found.' } : update ? { success: false, code: 'AUTH_JSON_UPDATE_UNCONFIRMED', message: 'We could not confirm whether the update completed. Check the account before trying again.' } : { success: false, code: 'INVALID_PARAMETERS', message: 'Choose a supported Claude plan.' };
   return <>
     <section className='api-docs-content-block'><h3>{lookup || update ? t("Error responses") : t("Local errors and vendor errors")}</h3>
       <p>{lookup || update ? t("Use the HTTP status and code to handle failed requests. Do not depend on exact message wording.") : t("Local authentication, validation, configuration, and connection errors use the envelope below. Complete vendor error responses use the vendor’s own status and body instead, with shared credentials redacted if echoed.")}</p>
       <CodeBlock title={t("JSON · Local error example")} text={JSON.stringify(example, null, 2)} onFeedback={onFeedback} />
-      <ErrorTable errors={lookup ? lookupErrors : update ? authJSONUpdateErrors : submissionErrors} />
+      <ErrorTable errors={agyLookup ? agyLookupErrors : lookup ? lookupErrors : update ? authJSONUpdateErrors : submissionErrors} />
       {update && <p>{t("Existing tokens receive")} <code>claude:auth-json:update</code> {t("automatically. If a valid token still receives")} <code>403 INSUFFICIENT_SCOPE</code>{t(", ask an administrator to check its permissions. This feature does not require token regeneration.")}</p>}
     </section>
     <section className='api-docs-content-block'><h3>{t("Rate limits and retries")}</h3>
+      {agyLookup && <p>{t('600 AGY lookup requests per minute per user, separate from Claude lookups and all submission limits.')} {t('Different tokens for the same user share the AGY lookup limit. Regenerating a token does not reset the current window.')}</p>}
       <p>{t("A local")} <code>429 RATE_LIMITED</code> {t("response includes a")} <code>Retry-After</code> {t("header and JSON")} <code>retry_after</code> {t("value, both in seconds. Wait for this duration before sending another request.")}{topic === 'submit-account' && t(" A vendor 429 response is passed through and does not guarantee these retry fields.")}</p>
       {update && <p><code>429 SUPPLIER_RATE_LIMITED</code> {t("means the write has not started because supplier access must wait. It includes the same retry fields, plus")} <code>retry_stage</code>: <code>login</code> {t("for a login cooldown,")} <code>accounts</code> {t("for an account-query cooldown, or")} <code>login_lock</code> {t("while another request is logging in. Login and query waits are handled separately; a query cooldown does not discard a valid supplier session.")}</p>}
       <p>{lookup ? t("Lookups can be retried with a delay after transient connection errors or 503 responses because they do not create submissions or query the vendor. A 200 response with last_error describes a saved collection failure; polling repeatedly will not repair it.") : update ? t("Do not automatically retry credential writes. A timeout or connection loss after sending the write can leave the audit result unknown. Check the account before a manual retry. Credential updates do not trigger extra collection; status and usage remain the responsibility of the existing background schedule.") : t("Do not automatically retry submissions. A connection failure or timeout does not prove the vendor did not receive your account. Review Submission history before a manual retry.")}</p>
@@ -430,7 +537,7 @@ function EndpointDocumentation({ topic, section, baseURL, onNavigate, onFeedback
       <code>{endpoint.path}</code><CopyButton text={baseURL + endpoint.path} label={t("Full endpoint URL")} iconOnly onFeedback={onFeedback} />
     </div>
     <p className='api-docs-base-caption'>{t("Base URL ·")} <code>{baseURL}</code></p>
-    <div className='api-docs-meta'><span>{t("Scope")} <code>{endpoint.scope}</code></span><span>{t(endpoint.limit)} {t("per user")}{topic === 'submit-account' || topic === 'update-auth-json' ? t(" · shared with the web form") : ''}</span></div>
+    <div className='api-docs-meta'><span>{t("Scope")} <code>{endpoint.scope}</code></span><span>{t(endpoint.limit)} {t("per user")}{topic === 'submit-account' || topic === 'submit-agy-account' || topic === 'update-auth-json' ? t(" · shared with the web form") : ''}</span></div>
     <div className='api-docs-info'><Info aria-hidden='true' /><p>{t(endpoint.note)}</p></div>
     <div className='api-docs-tabs' role='tablist' aria-label={t("Endpoint documentation sections")}>
       {docSections.map((tab, index) => <button key={tab.id} type='button' role='tab'
@@ -443,8 +550,8 @@ function EndpointDocumentation({ topic, section, baseURL, onNavigate, onFeedback
       id={`${tabPrefix}-panel-${tab.id}`} aria-labelledby={`${tabPrefix}-tab-${tab.id}`} hidden={section !== tab.id} tabIndex={0}>
       {section === tab.id && (tab.id === 'parameters' ? <Parameters topic={topic} onNavigate={onNavigate} />
         : tab.id === 'example' ? <CurlExample topic={topic} baseURL={baseURL} onFeedback={onFeedback} />
-        : tab.id === 'response' ? topic === 'submit-account' ? <SubmissionResponse onFeedback={onFeedback} /> : <CurrencyDocumentation>{rate => topic === 'daily-usage' ? <DailyUsageResponse rate={rate} onFeedback={onFeedback} /> : topic === 'account-lookup' ? <LookupResponse rate={rate} onFeedback={onFeedback} /> : <AuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} />}</CurrencyDocumentation>
-        : <Errors topic={topic} onFeedback={onFeedback} />)}
+        : tab.id === 'response' ? topic === 'submit-agy-account' ? <AGYSubmissionResponse onFeedback={onFeedback} /> : topic === 'submit-account' ? <SubmissionResponse onFeedback={onFeedback} /> : <CurrencyDocumentation>{rate => topic === 'daily-usage' ? <DailyUsageResponse rate={rate} onFeedback={onFeedback} /> : topic === 'account-lookup' || topic === 'agy-account-lookup' ? <LookupResponse rate={rate} agy={topic === 'agy-account-lookup'} onFeedback={onFeedback} /> : <AuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} />}</CurrencyDocumentation>
+        : topic === 'submit-agy-account' ? <AGYErrors onFeedback={onFeedback} /> : <Errors topic={topic} onFeedback={onFeedback} />)}
     </div>)}
   </>;
 }
