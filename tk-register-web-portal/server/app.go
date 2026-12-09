@@ -38,6 +38,7 @@ type app struct {
 	secret, adminEmail, origin, assets string
 	secure                             bool
 	vendorTransport                    http.RoundTripper
+	agyOAuthClient                     func(string) (agyOAuthClient, error)
 	accountCollector                   accountCollector
 	accountPageCollector               accountPageCollector
 	accountReasonReader                accountReasonReader
@@ -133,6 +134,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		a.claudeAccountsAPI(w, r)
 		return
 	}
+	if r.URL.Path == agyAccountsAPIPath {
+		a.agyAccountsAPI(w, r)
+		return
+	}
 	if r.URL.Path == claudeAccountLookupAPIPath {
 		a.claudeAccountLookupAPI(w, r)
 		return
@@ -152,6 +157,9 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	route := strings.TrimPrefix(r.URL.Path, basePath+"/api/")
+	if a.agyRoutes(w, r, route) {
+		return
+	}
 	if a.credentialFlowRoutes(w, r, route) {
 		return
 	}

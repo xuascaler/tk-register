@@ -2,6 +2,10 @@
 
 An email account subsystem at `/tk-register`, styled to match the GoAPI portal. It has its own users and configuration in the `tk_register` database. A TK account does not create a New API user or grant access to GoAPI billing.
 
+AGY submission uses an independent authorization flow and history tables. See
+[AGY submissions](AGY_SUBMISSIONS.md) for its request contract, API scopes and
+handling of unconfirmed results. Existing Claude submission and sync remain separate.
+
 ## Standalone runtime
 
 This repository uses the standalone HTTPS deployment described in the

@@ -1,0 +1,42 @@
+.organization-select { width: 220px; max-width: 100%; margin-bottom: 22px; }
+.agy-progress { margin: 0 0 22px; }
+.agy-submit .authorize-section { gap: 20px; }
+.agy-submit .field { display: flex; flex-direction: column; gap: 7px; }
+.agy-submit .field-help { margin-top: 0; }
+.agy-submit .agy-positive { color: #38816a; }
+.agy-submit .notice { margin-bottom: 18px; }
+.agy-upload-footer { margin: 0 23px; padding: 20px 0; }
+.agy-history .history-toolbar { display: grid; grid-template-columns: minmax(0,1fr) 200px 44px; }
+.agy-history .agy-member-history-toolbar { grid-template-columns: minmax(0,1fr) 180px 180px 44px; align-items: end; }
+.agy-history .history-table { width: 100%; }
+.agy-history .history-table td, .agy-history .history-table th { padding: 17px 18px; text-align: left; }
+.agy-history .history-table th { background: #f6f8fb; color: #71839d; font-size: 12px; font-weight: 500; }
+.agy-history .history-table th:first-child { width: 28%; }
+.agy-history .history-table th:nth-child(2) { width: 22%; }
+.agy-history .history-table th:nth-child(3) { width: 18%; }
+.agy-history .history-table th:nth-child(4) { width: 14%; }
+.agy-history .history-table th:last-child { width: 18%; }
+.agy-history .history-table td { border-top: 1px solid var(--border); }
+.agy-history .row-meta { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+.agy-history-table { overflow-x: auto; }
+.agy-history-table table { min-width: 650px; }
+.agy-submission-detail .agy-detail-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px; padding: 24px; margin: 0; }
+.agy-detail-grid dt { color: var(--muted); font-size: 12px; margin-bottom: 5px; }
+.agy-detail-grid dd { margin: 0; overflow-wrap: anywhere; }
+.agy-executions { padding: 24px; margin-top: 20px; }
+.agy-executions > article { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.agy-executions > article p { margin-top: 6px; }
+.agy-status { display: inline-flex; border-radius: 5px; padding: 4px 8px; background: #f1f4f8; color: #64758a; font-size: 12px; }
+.agy-status-accepted { color: #38816a; background: #edf7f2; }
+.agy-status-failed { color: #b53d45; background: #fff1f3; }
+.agy-status-running, .agy-status-unknown { color: #9c732e; background: #fbf4e9; }
+@media(max-width:600px) {
+  .organization-select { width: 100%; }
+  .agy-history .history-toolbar { grid-template-columns: minmax(0,1fr) 44px; }
+  .agy-history .agy-member-history-toolbar { grid-template-columns: minmax(0,1fr) 44px; }
+  .agy-history .history-toolbar .search-field { grid-column: 1 / -1; }
+  .agy-member-history-toolbar > .member-source-filter { grid-column: 1 / -1; }
+  .agy-history-table table { min-width: 0; }
+  .agy-history .history-table td { padding: 0; border: 0; min-width: 0; }
+  .agy-submission-detail .agy-detail-grid { grid-template-columns: 1fr; padding: 20px; gap: 18px; }
+}

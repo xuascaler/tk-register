@@ -1,0 +1,30 @@
+export type Organization = 'claude' | 'agy';
+export type AgyVendor = { id: string; name: string; enabled: boolean; configured: boolean; timezone: string };
+export type AgyProxyCheck = { ok: true; ip: string; checked_at: string; elapsed_ms: number };
+export type AgyFlow = {
+  flow_id: string;
+  auth_url?: string;
+  expires_at: string;
+  status: 'awaiting_code' | 'ready';
+  account_email?: string;
+  proxy_check?: AgyProxyCheck;
+};
+export type AgySubmission = {
+  id: string;
+  account: string;
+  plan: string;
+  vendor_id: string;
+  vendor_name?: string;
+  status: 'running' | 'accepted' | 'failed' | 'unknown';
+  remote_id: string | null;
+  remote_alias: string | null;
+  created_at: string;
+  updated_at?: string;
+  parameters?: Record<string, unknown>;
+  user_email?: string;
+  user?: { email: string };
+  account_source?: { id: string; label: string };
+};
+export type AgyExecution = { id: string; status: string; request_id?: string; http_status?: number | null; error_code?: string | null; message?: string | null; error_body?: string; error_body_truncated?: boolean; error_body_incomplete?: boolean; error_body_omitted_reason?: string; created_at?: string; finished_at?: string | null };
+export type AgySubmissionDetail = { submission: AgySubmission; executions: AgyExecution[] };
+export type AgySubmissionPage = { items: AgySubmission[]; total: number; page: number; page_size: number };

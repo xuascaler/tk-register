@@ -1,0 +1,165 @@
+# AGY account submission
+
+AGY submission is independent of Claude/ccmax. On Submit account, each tab has
+its own Organization selector, initially Claude. Selecting AGY opens either
+Google authorization or the AGY Auth JSON upload form. Both submit through the
+same AGY service. Personal and administrator submission history can also select
+AGY. Account lists, Overview, billing and background synchronization remain
+Claude-only in this phase.
+
+## Upstream contract
+
+The authenticated supplier portal documentation was checked on 2026-12-10:
+`POST /supplier-account/api/openapi/agy/accounts`.
+
+Required parameters are `plan`, `account`, `auth_json`, `register_location`,
+`plan_start_time` and `plan_end_time`. Plans are `agy/pro` and `agy/ultra`.
+Registration location uses AGY's separate country list. Dates use `YYYY-MM-DD`,
+and the end must be after the start. Optional fields are `proxy_url` and `remark`.
+The account must match `auth_json.id_token_email`. No Claude password,
+registration date, device or payment fields are sent.
+
+```json
+{
+  "plan": "agy/pro",
+  "account": "user@example.com",
+  "register_location": "US",
+  "plan_start_time": "2026-12-10",
+  "plan_end_time": "2027-01-10",
+  "auth_json": {
+    "auth_method": "consumer",
+    "id_token_email": "user@example.com",
+    "token": {
+      "access_token": "example-access-token",
+      "refresh_token": "example-refresh-token",
+      "expiry": "2026-12-10T12:00:00Z"
+    }
+  }
+}
+```
+
+Auth JSON may be an object or a JSON string containing an object. Additional
+Auth JSON fields are preserved. The documentation does not specify an
+`auth_method` enum: upload validates a nonempty value rather than restricting
+it to the example `consumer`. The OAuth form generates `consumer`.
+
+The documented success body is top-level JSON:
+
+```json
+{"id":12345,"alias":"agy-a1b2c3","msg":"提交成功"}
+```
+
+The documentation does not prescribe a particular success HTTP status. TK
+requires a 2xx response and a valid positive integer `id` plus nonempty string
+`alias`, and stores the ID losslessly as a string. Unicode aliases are supported.
+`msg` is not used to decide success. A 2xx response missing these identity fields
+is recorded as unconfirmed with a specific incomplete-account-details message.
+
+The UI labels the returned `id` as **Return ID**. The backend replaces
+`温州润晨` with `xxxx` in public AGY aliases, preserving their original suffix:
+`agy-温州润晨-20261210001` becomes `agy-xxxx-20261210001`. The return ID itself
+is unchanged. Submission results, personal/admin history, execution details,
+diagnostic text and idempotent API responses use the same server-side masking.
+History searches accept the displayed alias. Internal stored identities and
+encrypted diagnostics retain their original values for reconciliation; existing
+history is masked when read, without a database migration. Operational AGY
+result logs mask the supplier name as well.
+
+Documented 400 and 403 responses are recorded as rejected. Timeouts, broken
+responses and other ambiguous responses stay unconfirmed; they are not retried.
+
+## Authorization
+
+The implementation references Sub2API's Antigravity OAuth flow at commit
+`87d122ded648e96a74bcdb1c5ab92fabd29cc1b5`, using its Antigravity desktop client,
+scopes, S256 PKCE, offline consent and `http://localhost:8085/callback` redirect.
+It does not use the Gemini client or perform project onboarding, tier changes
+or privacy-setting changes.
+
+1. Enter the account, plan, dates and registration location; optionally enter
+   an HTTP, HTTPS, SOCKS5 or SOCKS5H proxy.
+2. Generate an authorization link. When a proxy was supplied, TK checks that
+   connection first.
+3. Open Google's page, sign in and grant consent. The browser uses its own
+   network connection. The TK proxy applies to server requests.
+4. Copy the complete localhost callback URL from the browser address bar and
+   paste it into TK. A local callback server is not required.
+5. TK checks callback state, exchanges the code and reads Google userinfo
+   through the bound proxy. An email mismatch must be resolved before submission.
+6. Submit the authorized account. The upstream API bearer token remains on the
+   server; it is distinct from the Google access/refresh tokens.
+
+Authorization drafts are encrypted in Redis for at most 30 minutes and bound
+to the signed-in user, authentication version, AGY, vendor and proxy. Credentials
+and the PKCE verifier are never returned to the browser. Exchange uses a lease
+and a durable pre-request state to prevent concurrent/repeated code redemption.
+An ambiguous code exchange requires a new authorization. The original TTL is
+not extended when a draft changes. Submissions are bound to one request key.
+
+The client does not read environment proxy settings, follow redirects or fall
+back from a failed configured proxy to a direct connection. Proxy DNS answers
+are checked for non-public destinations and pinned. The fixed Google endpoints
+use normal TLS certificate validation. `ANTIGRAVITY_OAUTH_CLIENT_SECRET` may
+override the public desktop client default; it must correspond to that client.
+
+## Storage and outcomes
+
+`agy_submissions` stores owner, source, vendor, request key/fingerprint, account
+metadata, outcome and upstream ID/alias. Auth JSON and proxy credentials are
+encrypted; browser history only receives redacted parameters.
+`agy_protocol_executions` records the one outbound attempt, HTTP status, safe
+diagnostics and result. AGY never writes to `account_credentials`, Claude
+`submissions`/`protocol_executions`, or Claude synchronization tables/jobs.
+
+The intent and execution are committed before the upstream call. The final
+execution and submission outcome are saved together in a separate local
+transaction. Neither database errors nor network errors cause an automatic
+retry of the upstream submission. Local result-save errors log the known
+upstream ID and alias and diagnostic stage without SQL or credentials.
+
+| Status | Meaning |
+| --- | --- |
+| `running` | A submission has started; do not send another request. |
+| `accepted` | Upstream returned success with an ID and alias; this does not establish account activity. |
+| `failed` | Upstream explicitly rejected the submission. |
+| `unknown` | The result is unconfirmed; review the submission before taking further action. |
+
+The same user/request key and parameters return the existing result. Different
+parameters with the same key are rejected. A new key cannot bypass a running,
+accepted or unconfirmed AGY account for the same vendor, including across users.
+Interrupted running records are recovered to unknown after their execution
+window; recovery never schedules another outbound submit.
+
+## TK API
+
+Browser routes use the existing TK session, CSRF checks and visibility rules:
+
+- `GET /tk-register/api/agy/vendors`
+- `POST /tk-register/api/agy/proxy-test`
+- `POST /tk-register/api/agy/credential-flows`
+- `GET /tk-register/api/agy/credential-flows/:id`
+- `POST /tk-register/api/agy/credential-flows/:id/exchange`
+- `POST /tk-register/api/agy/submissions`
+- `GET /tk-register/api/agy/submissions` and `/:id`
+- Administrator reads use `/tk-register/api/admin/agy/submissions` and `/:id`.
+
+The external endpoint is:
+
+```http
+POST /tk-register/api/v1/vendors/tk-register-0/agy/accounts
+Authorization: Bearer <TK API token>
+Content-Type: application/json
+Idempotency-Key: <unique 16-80 character key>
+```
+
+The body contains the account parameters shown above. The token needs
+`agy:submit`; newly generated/rotated tokens include it. Existing tokens are
+not silently expanded: rotate a token to obtain the new scope. Existing
+Claude token scope checks and routes are unchanged.
+
+This endpoint returns the **TK response envelope**, not an upstream pass-through.
+A handled request returns HTTP 200 with `data.submission` and `data.executions`;
+clients must check `data.submission.status` for accepted/failed/unknown/running.
+Validation, authentication, conflicts and local persistence failures use error
+HTTP statuses. `X-Submission-ID` identifies the local record. No client should
+automatically resubmit after a network failure or an unconfirmed result.

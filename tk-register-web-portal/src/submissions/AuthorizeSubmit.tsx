@@ -12,7 +12,7 @@ import { authEditorValue, automaticDraft, completionPatch, emailDiffers, flowMet
 
 type Stage = 'prepare' | 'link' | 'ready' | 'missing' | 'mismatch' | 'failed' | 'success' | 'exported';
 type ProxyTest = { status: 'idle' | 'testing' } | { status: 'success'; check: ProxyCheck } | { status: 'error'; message: string; code?: string; error?: APIError | null };
-type Props = { user: User; onDirty: (dirty: boolean) => void; onCreated: (id: string) => void; onHistory: () => void; onConfig: () => void };
+type Props = { user: User; onDirty: (dirty: boolean) => void; onBusy?: (busy: boolean) => void; onCreated: (id: string) => void; onHistory: () => void; onConfig: () => void };
 const methodLabels: Record<CredentialMethod, string> = { oauth: 'OAuth', setup: 'Setup Token', json: 'Import JSON', cookie: 'Cookie', token: 'Existing token' };
 const planLabels: Record<string, string> = {
   'claude/cc-max-20x': 'Max 20x',
@@ -23,7 +23,7 @@ const planLabels: Record<string, string> = {
 } satisfies Record<(typeof plans)[number], string>;
 const paymentLabels: Record<string, string> = { physical_credit_card: 'Physical credit card', virtual_credit_card: 'Virtual credit card', paypal: 'PayPal', apple_pay: 'Apple Pay', google_pay: 'Google Pay', third_party_payment: 'Third-party payment' };
 
-export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, onConfig }: Props) {
+export default function AuthorizeSubmit({ user, onDirty, onBusy, onCreated, onHistory, onConfig }: Props) {
   const [draft, setDraft] = useState(automaticDraft);
   const initialDraft = useRef(draft);
   const [vendors, setVendors] = useState<Vendor[] | null>(null);
@@ -117,6 +117,7 @@ export default function AuthorizeSubmit({ user, onDirty, onCreated, onHistory, o
   }, [flow, finished, method, goal, setupKind, vendorID, protocolID, draft, storageKey, busy]);
   const dirty = !finished && Boolean(proxy || declaredEmail || code || document || sessionKey || accessToken || refreshToken || flow || JSON.stringify(draft) !== JSON.stringify(initialDraft.current));
   useEffect(() => { onDirty(dirty || Boolean(busy) || proxyTesting); return () => onDirty(false); }, [dirty, busy, proxyTesting, onDirty]);
+  useEffect(() => { onBusy?.(Boolean(busy) || proxyTesting); return () => onBusy?.(false); }, [busy, proxyTesting, onBusy]);
 
   function showError(cause: unknown) {
     setError(cause instanceof AuthFieldError ? cause : displayError(cause));

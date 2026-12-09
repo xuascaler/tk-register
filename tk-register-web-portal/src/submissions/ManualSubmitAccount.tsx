@@ -29,12 +29,14 @@ import {
 export default function ManualSubmitAccount({
   user,
   onDirty,
+  onBusy,
   onCreated,
   onHistory,
   onConfig,
 }: {
   user: User;
   onDirty: (dirty: boolean) => void;
+  onBusy?: (busy: boolean) => void;
   onCreated: (id: string) => void;
   onHistory: () => void;
   onConfig: () => void;
@@ -64,6 +66,10 @@ export default function ManualSubmitAccount({
     };
   }, []);
   const dirty = JSON.stringify(draft) !== JSON.stringify(emptyDraft());
+  useEffect(() => {
+    onBusy?.(busy);
+    return () => onBusy?.(false);
+  }, [busy, onBusy]);
   useEffect(() => {
     onDirty(dirty || busy || uncertain);
     return () => onDirty(false);

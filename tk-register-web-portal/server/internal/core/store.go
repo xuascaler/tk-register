@@ -187,6 +187,10 @@ func Open(driver, dsn, encryptionKey string) (*Store, error) {
 		s.Close()
 		return nil, err
 	}
+	if err = s.EnsureAGYSchema(context.Background()); err != nil {
+		s.Close()
+		return nil, errors.New("could not migrate AGY submissions")
+	}
 	if err = s.migrateAccountSync(); err != nil {
 		s.Close()
 		return nil, err
