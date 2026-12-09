@@ -5,10 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
 	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +18,7 @@ import (
 const agyAccountAuthJSONAPIPath = agyAccountsAPIPath + "/auth-json"
 
 type agyAccountAuthEditor interface {
+	CheckAGYAuthJSON(context.Context, string, string, supplier.Target) (supplier.EditInfo, error)
 	UpdateAGYAuthJSON(context.Context, string, string, supplier.Target, json.RawMessage) (supplier.EditInfo, error)
 }
 
@@ -84,6 +83,10 @@ func decodeAGYAuthJSONAPIInput(reader io.Reader) (authJSONAPIInput, error) {
 }
 
 func agyAuthJSONProblem(err error) authJSONProblem {
+	var local *core.VendorError
+	if errors.As(err, &local) {
+		return authJSONProblem{local.Status, local.Code, local.Message}
+	}
 	switch {
 	case errors.Is(err, core.ErrNotFound):
 		return authJSONProblem{404, "ACCOUNT_NOT_FOUND", "The requested account was not found."}
@@ -168,121 +171,5 @@ func (a *app) agyAccountAuthJSONAPI(w http.ResponseWriter, r *http.Request) {
 		internal(w)
 		return
 	}
-	r = r.WithContext(accountSyncTrace(ctx, "agy_auth_json_update", user.ID, target.ID))
-	values, err := a.store.Settings(ctx)
-	if err != nil {
-		internal(w)
-		return
-	}
-	username, password := values.String("account_sync_website_username"), values.String("account_sync_website_password")
-	if username == "" || password == "" {
-		fail(w, 503, "SYNC_NOT_CONFIGURED", "Website login has not been configured by an administrator.")
-		return
-	}
-	rateKey := redisPrefix + "agy-account-auth-json:rate:POST:" + strconv.FormatUint(user.ID, 10)
-	retry, err := loginAttempt.Run(ctx, a.redis, []string{rateKey}, 100, 60).Int()
-	if err != nil {
-		internal(w)
-		return
-	}
-	if retry > 0 {
-		rateFailure(w, retry)
-		return
-	}
-	lease, err := randomToken()
-	if err != nil {
-		internal(w)
-		return
-	}
-	lockKey := redisPrefix + "agy-account-auth-json:lease:" + digest(strconv.FormatUint(target.VendorID, 10)+":"+core.NormalizeEmail(target.Account))
-	locked, err := a.redis.SetNX(ctx, lockKey, lease, 90*time.Second).Result()
-	if err != nil {
-		internal(w)
-		return
-	}
-	if !locked {
-		fail(w, 409, "AUTH_JSON_UPDATE_RUNNING", "An update for this account is already running. Please wait.")
-		return
-	}
-	release := func(key string) {
-		releaseCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
-		defer stop()
-		_ = releaseSend.Run(releaseCtx, a.redis, []string{key}, lease).Err()
-	}
-	defer release(lockKey)
-	locked, err = a.redis.SetNX(ctx, agyAccountSyncLeaseKey, lease, 90*time.Second).Result()
-	if err != nil {
-		internal(w)
-		return
-	}
-	if !locked {
-		fail(w, 409, "SYNC_RUNNING", "An AGY account sync is running. Please try again shortly.")
-		return
-	}
-	defer release(agyAccountSyncLeaseKey)
-	// Finish the bounded write/audit after authorization even if the caller leaves.
-	writeCtx, stopWrite := context.WithTimeout(context.WithoutCancel(r.Context()), 55*time.Second)
-	defer stopWrite()
-	audit, err := a.store.BeginAGYAuthJSONUpdate(writeCtx, target, user.ID, w.Header().Get("X-Request-ID"), "api", &token.ID, &token.Revision, json.RawMessage(raw))
-	if err != nil {
-		agyAuthJSONLocalFailure(w, err)
-		return
-	}
-	auditID := strconv.FormatUint(audit.ID, 10)
-	w.Header().Set("X-Auth-JSON-Audit-ID", auditID)
-	selection := agySelection(target)
-	selection.BeforeUpdate = func(checkCtx context.Context, info supplier.EditInfo) error {
-		if !strings.EqualFold(strings.TrimSpace(info.Account), strings.TrimSpace(target.Account)) || info.RecordID != selection.RecordID {
-			return core.ErrAccountIdentityChanged
-		}
-		return a.store.CheckAGYAuthJSONUpdate(checkCtx, target, audit.ID, info.RecordID)
-	}
-	updateCtx, stopUpdate := context.WithTimeout(writeCtx, 35*time.Second)
-	info, updateErr := a.agyAuthEditor().UpdateAGYAuthJSON(updateCtx, username, password, selection, json.RawMessage(raw))
-	stopUpdate()
-	at := time.Now().UTC()
-	status, code := "updated", ""
-	problem := authJSONProblem{}
-	if updateErr != nil {
-		problem = agyAuthJSONProblem(updateErr)
-		if seconds, _, _, _ := supplier.RetryDetails(updateErr); seconds > 0 {
-			problem = authJSONProblem{429, "SUPPLIER_RATE_LIMITED", supplierWaitMessage(updateErr)}
-		}
-		code, status = problem.code, "failed"
-		if code == "AUTH_JSON_UPDATE_UNCONFIRMED" {
-			status = "unknown"
-		} else if code == "AUTH_JSON_UPDATE_REJECTED" || code == "AUTH_JSON_NOT_EDITABLE" || code == "ACCOUNT_OWNERSHIP_CONFLICT" {
-			status = "rejected"
-		}
-	}
-	saveCtx, stopSave := context.WithTimeout(context.Background(), 5*time.Second)
-	unchanged, persistErr := a.store.FinishAGYAuthJSONUpdate(saveCtx, audit, status, info.RecordID, code, at)
-	stopSave()
-	if persistErr != nil {
-		// Avoid logging raw database errors, which can contain credential data.
-		log.Printf("AGY Auth JSON audit completion failed request_id=%s audit_id=%s outcome=%s", audit.RequestID, auditID, status)
-	}
-	if updateErr != nil {
-		if !supplierWaitFailure(w, updateErr) {
-			agyAuthJSONFail(w, problem)
-		}
-		return
-	}
-	message := "Auth JSON updated. Account status is updated by scheduled background checks."
-	if persistErr != nil {
-		message = "Auth JSON updated, but local metadata could not be saved. Reload the account before trying again."
-	} else if !unchanged {
-		message = "Auth JSON updated, but this local account changed during the request. Reload its current data."
-	}
-	// Read the saved projection only; no collection, submission, or sync job.
-	readCtx, stopRead := context.WithTimeout(context.Background(), 5*time.Second)
-	account, lookupErr := a.store.LookupAGYSyncedAccountForUser(readCtx, user.ID, "tk-register-0", target.Account)
-	stopRead()
-	var result any
-	if lookupErr == nil {
-		result = publicAccountLookup(account, user.Email, values.Int("account_sync_interval_seconds"))
-	} else {
-		message = "Auth JSON updated, but saved account data could not be loaded. Reload the account."
-	}
-	ok(w, map[string]any{"updated": true, "audit_id": auditID, "refresh_status": "not_requested", "refresh_message": message, "account": result, "updated_at": at})
+	a.runAGYAccountAuthJSONUpdate(w, r, &user, target, json.RawMessage(raw), agyAuthJSONOperation{token: &token})
 }

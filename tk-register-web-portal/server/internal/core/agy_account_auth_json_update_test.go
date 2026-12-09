@@ -462,3 +462,50 @@ func TestAGYAuthJSONUpdateBackfillStillRejectsSubmitAuditKeyConflicts(t *testing
 		t.Fatal("backfill ignored a conflicting submit audit key")
 	}
 }
+
+func TestAGYAuthJSONWebCoreSeparatesOwnerAdministratorAndAPIToken(t *testing.T) {
+	s, owner, target, raw, _ := agyAuthUpdateFixture(t)
+	ctx := context.Background()
+	admin := User{Email: "agy-update-core-admin@example.com", Role: "admin", Status: "active", PasswordHash: "unused-test-hash"}
+	other := User{Email: "agy-update-core-other@example.com", Role: "member", Status: "active", PasswordHash: "unused-test-hash"}
+	for _, user := range []*User{&admin, &other} {
+		if err := s.DB.Create(user).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AGYWebAuthJSONTarget(ctx, owner.ID, target.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AGYWebAuthJSONTarget(ctx, admin.ID, target.ID, false); !errors.Is(err, ErrNotFound) {
+		t.Fatal("admin personal route bypassed owner scope", err)
+	}
+	if _, err := s.AGYWebAuthJSONTarget(ctx, other.ID, target.ID, true); err == nil {
+		t.Fatal("ordinary member obtained administrative scope")
+	}
+	if _, err := s.AGYWebAuthJSONTarget(ctx, admin.ID, target.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.BeginAGYAuthJSONUpdate(ctx, target, other.ID, "ordinary-user-update", "web", nil, nil, raw); err == nil {
+		t.Fatal("ordinary member started another owner's credential update")
+	}
+	tokenID, revision := uint64(1), uint64(1)
+	if _, err := s.BeginAGYAuthJSONUpdate(ctx, target, admin.ID, "admin-token-update", "api", &tokenID, &revision, raw); err == nil {
+		t.Fatal("personal API token inherited administrator rights")
+	}
+	audit, err := s.BeginAGYAuthJSONUpdate(ctx, target, admin.ID, "admin-web-oauth-update", "web", nil, nil, raw, "oauth")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if audit.OwnerID != owner.ID || audit.ActorID != admin.ID || audit.CredentialSource != "oauth" || audit.APITokenID != nil {
+		t.Fatal("web administrative audit attributed incorrectly")
+	}
+	if err = s.CheckAGYAuthJSONUpdate(ctx, target, audit.ID, *target.RemoteID); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.DB.Model(&admin).UpdateColumn("role", "member").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = s.CheckAGYAuthJSONUpdate(ctx, target, audit.ID, *target.RemoteID); err == nil {
+		t.Fatal("demoted administrator can still dispatch update")
+	}
+}

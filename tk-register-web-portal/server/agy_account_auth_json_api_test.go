@@ -18,9 +18,23 @@ import (
 
 type fakeAGYAuthEditor struct {
 	calls, writes int
+	checks        int
+	eligibility   *supplier.EditInfo
+	checkBefore   func(context.Context)
 	raw           json.RawMessage
 	before        func(context.Context)
 	err           error
+}
+
+func (f *fakeAGYAuthEditor) CheckAGYAuthJSON(ctx context.Context, _, _ string, target supplier.Target) (supplier.EditInfo, error) {
+	f.checks++
+	if f.checkBefore != nil {
+		f.checkBefore(ctx)
+	}
+	if f.eligibility != nil {
+		return *f.eligibility, nil
+	}
+	return supplier.EditInfo{RecordID: target.RecordID, Account: target.Account, Plan: "agy/pro", Editable: true}, nil
 }
 
 func (f *fakeAGYAuthEditor) UpdateAGYAuthJSON(ctx context.Context, _, _ string, target supplier.Target, raw json.RawMessage) (supplier.EditInfo, error) {

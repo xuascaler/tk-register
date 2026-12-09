@@ -29,7 +29,7 @@ const callbackURL = 'http://localhost:8085/callback?code=fixture-code&state=fixt
 const auth = { auth_method: 'consumer', id_token_email: 'agy@example.test', token: { access_token: 'fixture-access', refresh_token: 'fixture-refresh', expiry: '2027-12-10T00:00:00Z' } };
 const vendor = { id: '1', name: 'TK Register 0', enabled: true, configured: true, timezone: 'Asia/Shanghai', protocols: [{ id: '1', version_id: '1', code: 'submit_account', name: 'Submit account', operation: 'push', version: 1 }] };
 const snapshot = { id: '1', account_id: '8', snapshot_date: '2026-12-10', collected_at: timestamp, account_status: 'active', input_tokens_total: 1200000, output_tokens_total: 450000, cost_total: 72, currency: 'CNY', cost_total_usd: 10, usage_5h_percent: 26, usage_7d_percent: 42, data_source: 'website' };
-const own = { id: '8', user_id: '2', user_email: 'member@example.test', account: auth.id_token_email, plan: 'agy/pro', vendor_id: '1', vendor_name: vendor.name, current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: savedSyncMessage, account_source: { id: 'myself', label: 'myself' }, snapshot };
+const own = { can_manage: true, id: '8', user_id: '2', user_email: 'member@example.test', account: auth.id_token_email, plan: 'agy/pro', vendor_id: '1', vendor_name: vendor.name, current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: savedSyncMessage, account_source: { id: 'myself', label: 'myself' }, snapshot };
 const submission = { id: '12', account: own.account, plan: own.plan, vendor_id: '1', vendor_name: vendor.name, remote_id: own.remote_id, remote_alias: 'agy-xxxx-20261210001', status: 'accepted', created_at: timestamp, updated_at: timestamp, user_email: own.user_email, account_source: own.account_source };
 const detail = { submission, executions: [{ id: '20', status: 'succeeded', http_status: 200, request_id: 'fixture-request-id', created_at: timestamp }, { id: '21', status: 'failed', http_status: 400, error_code: 'AGY_TEST_DIAGNOSTIC', error_body: rawUpstreamError, created_at: timestamp }] };
 let browser;
@@ -263,7 +263,8 @@ try {
     await page.getByRole('button', { name: 'View data', exact: true }).click();
     await expect(page.getByRole('table', { name: /Original collected usage values/ })).toBeVisible();
     await roundTripLanguage(async () => {
-      for (const name of ['更新 Auth JSON', '更新 Proxy URL', '下线', '查看每日用量']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: '更新 Auth JSON', exact: true })).toBeEnabled();
+      for (const name of ['更新 Proxy URL', '下线', '查看每日用量']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
       await expect(page.getByRole('tab', { name: '每日用量', exact: true })).toBeDisabled();
       await expect(page.locator('#agy-date-range')).toHaveText('最近 30 天');
       await expect(page.getByRole('button', { name: '输入 Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -274,7 +275,8 @@ try {
       await expectFits();
       await page.screenshot({ path: resolve(output, `${admin ? 'admin' : 'member'}-${width}-zh-detail.png`), fullPage: true });
     }, async () => {
-      for (const name of ['Update Auth JSON', 'Update Proxy URL', 'Take offline', 'View daily usage']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+      await expect(page.getByRole('button', { name: 'Update Auth JSON', exact: true })).toBeEnabled();
+      for (const name of ['Update Proxy URL', 'Take offline', 'View daily usage']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
       await expect(page.getByRole('tab', { name: 'Daily usage', exact: true })).toBeDisabled();
       await expect(page.locator('#agy-date-range')).toHaveText('Last 30 days');
       await expect(page.getByRole('button', { name: 'Input tokens', exact: true })).toHaveAttribute('aria-pressed', 'true');

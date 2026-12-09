@@ -137,6 +137,37 @@ func (s *Store) AGYAccountAuthJSONTarget(ctx context.Context, userID uint64, ven
 	return target, checkAGYAuthJSONOwnership(db, target)
 }
 
+// AGYWebAuthJSONTarget authorizes only the owner or an explicit administrator
+// route. Hierarchy visibility never grants credential mutation rights.
+func (s *Store) AGYWebAuthJSONTarget(ctx context.Context, actorID, accountID uint64, admin bool) (AGYSyncedAccount, error) {
+	var target AGYSyncedAccount
+	db := s.DB.WithContext(ctx)
+	var actor User
+	if err := db.First(&actor, actorID).Error; err != nil {
+		return target, err
+	}
+	if actor.Status != "active" {
+		return target, vendorError(401, "UNAUTHENTICATED", "Please sign in again.")
+	}
+	if admin && actor.Role != "admin" {
+		return target, vendorError(403, "FORBIDDEN", "Administrator access is required.")
+	}
+	query := db.Where("id = ?", accountID)
+	if !admin {
+		query = query.Where("user_id = ?", actorID)
+	}
+	if err := query.First(&target).Error; err != nil {
+		return target, err
+	}
+	if target.CurrentSubmissionID == nil {
+		return target, vendorError(409, "ACCOUNT_NOT_ACCEPTED", "Only an accepted AGY account can update its Auth JSON.")
+	}
+	if err := checkAGYCredentialSubmission(db, target); err != nil {
+		return target, err
+	}
+	return target, checkAGYAuthJSONOwnership(db, target)
+}
+
 func checkAGYAuthJSONOwnership(tx *gorm.DB, target AGYSyncedAccount) error {
 	if target.RemoteID == nil {
 		return ErrAccountIdentityChanged
@@ -176,6 +207,16 @@ func (s *Store) CheckAGYAuthJSONOwnership(ctx context.Context, target AGYSyncedA
 
 func checkAGYAuthJSONToken(tx *gorm.DB, audit AGYAccountAuthJSONAudit) error {
 	if audit.Source == "web" {
+		var actor User
+		if err := tx.First(&actor, audit.ActorID).Error; err != nil {
+			return err
+		}
+		if actor.Status != "active" {
+			return vendorError(401, "UNAUTHENTICATED", "Please sign in again.")
+		}
+		if audit.ActorID != audit.OwnerID && actor.Role != "admin" {
+			return vendorError(403, "FORBIDDEN", "Administrator access is required.")
+		}
 		return nil
 	}
 	if audit.Source != "api" || audit.APITokenID == nil || audit.APITokenRevision == nil || audit.ActorID != audit.OwnerID {
@@ -199,9 +240,19 @@ func checkAGYAuthJSONToken(tx *gorm.DB, audit AGYAccountAuthJSONAudit) error {
 
 // BeginAGYAuthJSONUpdate appends an encrypted credential snapshot before dispatch.
 // Update rows have no submit execution ID; each request has its own unique ID.
-func (s *Store) BeginAGYAuthJSONUpdate(ctx context.Context, target AGYSyncedAccount, actor uint64, requestID, source string, tokenID, revision *uint64, raw json.RawMessage) (AGYAccountAuthJSONAudit, error) {
+func (s *Store) BeginAGYAuthJSONUpdate(ctx context.Context, target AGYSyncedAccount, actor uint64, requestID, source string, tokenID, revision *uint64, raw json.RawMessage, credentialSources ...string) (AGYAccountAuthJSONAudit, error) {
 	var audit AGYAccountAuthJSONAudit
-	if actor == 0 || actor != target.UserID || requestID == "" || len(requestID) > 64 ||
+	credentialSource := "json"
+	if len(credentialSources) > 1 {
+		return audit, validationErrorf("invalid AGY auth update attribution")
+	}
+	if len(credentialSources) == 1 {
+		credentialSource = credentialSources[0]
+	}
+	if !enumValue(credentialSource, "json", "oauth") || source == "api" && credentialSource != "json" {
+		return audit, validationErrorf("invalid AGY auth update attribution")
+	}
+	if actor == 0 || (source == "api" && actor != target.UserID) || requestID == "" || len(requestID) > 64 ||
 		(source != "web" && source != "api") || (source == "web" && (tokenID != nil || revision != nil)) ||
 		(source == "api" && (tokenID == nil || revision == nil || *tokenID == 0 || *revision == 0)) {
 		return audit, validationErrorf("invalid AGY auth update attribution")
@@ -230,7 +281,7 @@ func (s *Store) BeginAGYAuthJSONUpdate(ctx context.Context, target AGYSyncedAcco
 		}
 		audit = AGYAccountAuthJSONAudit{AccountID: current.ID, SubmissionID: *current.CurrentSubmissionID, OwnerID: current.UserID,
 			ActorID: actor, VendorID: current.VendorID, IdentityKey: current.IdentityKey, RequestID: requestID,
-			Source: source, CredentialSource: "json", APITokenID: tokenID, APITokenRevision: revision,
+			Source: source, CredentialSource: credentialSource, APITokenID: tokenID, APITokenRevision: revision,
 			Operation: "update", Status: "pending", RemoteID: *current.RemoteID, CreatedAt: time.Now().UTC()}
 		if err := checkAGYAuthJSONToken(tx, audit); err != nil {
 			return err

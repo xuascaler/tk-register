@@ -97,7 +97,7 @@ func TestAGYAccountRoutesSyncImmediatelyAndEnforceVisibility(t *testing.T) {
 	requireStatus(t, request(t, a, "GET", base, nil, other, ""), 404)
 	requireStatus(t, request(t, a, "POST", base+"/sync", nil, other, otherCSRF), 404)
 	requireStatus(t, request(t, a, "POST", base+"/sync", nil, cookie, ""), 403)
-	for _, path := range []string{"auth-json", "proxy-url", "deactivate", "daily-usage"} {
+	for _, path := range []string{"proxy-url", "deactivate", "daily-usage"} {
 		requireStatus(t, request(t, a, "POST", base+"/"+path, nil, cookie, csrf), 404)
 	}
 	list := request(t, a, "GET", "agy/accounts", nil, cookie, "")

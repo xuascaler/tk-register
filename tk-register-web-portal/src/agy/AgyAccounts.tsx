@@ -14,6 +14,8 @@ import { formatCost, formatPercent, formatTime, formatTokens, knownNumber, statu
 import type { AccountDetails, AccountPage, SyncedAccount } from '../accounts/types';
 import { localizedAgySyncMessage, syncAgyAccount } from './account-sync';
 import { readAgyAccountListReturn, useAgyAccountListNavigation } from './account-navigation';
+import AgyAuthJSONEditor from './AgyAuthJSONEditor';
+import type { AgyAuthJSONResult } from './auth-json';
 import '../accounts/auth-json.css';
 import './agy-accounts.css';
 
@@ -170,7 +172,7 @@ function AgyAccountList({ userID, admin, onOpen }: { userID: number; admin: bool
   </section>;
 }
 
-export function AgyAccountDetails({ id, onBack, onSubmission, admin = false }: { id: string; onBack: () => void; onSubmission: (id: string) => void; admin?: boolean }) {
+export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = false }: { id: string; userID: number; onBack: () => void; onSubmission: (id: string) => void; admin?: boolean }) {
   useLanguage();
   const endpoint = endpointFor(admin);
   const [data, setData] = useState<AccountDetails | null>(null);
@@ -179,6 +181,8 @@ export function AgyAccountDetails({ id, onBack, onSubmission, admin = false }: {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<DisplayError>('');
   const [notice, setNotice] = useState<{ success: boolean; message: string } | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [refreshWarning, setRefreshWarning] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [retryAt, setRetryAt] = useState(0);
   const [now, setNow] = useState(Date.now);
@@ -214,6 +218,21 @@ export function AgyAccountDetails({ id, onBack, onSubmission, admin = false }: {
       if (!controller.signal.aborted && revision.current === version) { setError(displayError(cause)); if (cause instanceof APIError && cause.retryAfter) setRetryAt(Date.now() + cause.retryAfter * 1000); }
     } finally { if (pending.current === controller) { pending.current = null; setSyncing(false); } }
   }
+  async function credentialsSaved(result: AgyAuthJSONResult) {
+    setEditorOpen(false); setError(''); setRetryAt(0); setRefreshWarning('');
+    setData(current => current && { ...current, account: result.account || current.account });
+    setNotice({ success: true, message: result.refresh_message || 'Auth JSON updated. Account status is updated by scheduled background checks.' });
+    // Updating credentials is already confirmed. Reading the saved details does
+    // not trigger collection or turn a subsequent read failure into update failure.
+    const controller = new AbortController(); pending.current = controller;
+    const version = revision.current; setLoading(true);
+    try {
+      const latest = await request<AccountDetails>(`${endpoint}/${encodeURIComponent(id)}?days=${days}`, { signal: controller.signal });
+      if (!controller.signal.aborted && revision.current === version) setData(latest);
+    } catch {
+      if (!controller.signal.aborted && revision.current === version) setRefreshWarning('Auth JSON updated, but the latest page data could not be loaded. Refresh this page to try again.');
+    } finally { if (pending.current === controller) { pending.current = null; if (!controller.signal.aborted && revision.current === version) setLoading(false); } }
+  }
   const account = data?.account, snapshot = account?.snapshot;
   const remaining = Math.max(0, Math.ceil((retryAt - now) / 1000));
   return <section className='usage-detail agy-account-detail'>
@@ -224,17 +243,19 @@ export function AgyAccountDetails({ id, onBack, onSubmission, admin = false }: {
       <ErrorNotice>{error}</ErrorNotice>
       {error && <button className='button pale usage-load-retry' disabled={loading || syncing} onClick={() => setAttempt(value => value + 1)}>{t('Refresh')}</button>}
       {notice && <p className={`notice ${notice.success ? 'success' : ''}`} role='status'>{localizedAgySyncMessage(notice.message)}</p>}
+      {refreshWarning && <p className='notice account-auth-refresh-warning' role='status'>{t(refreshWarning)}</p>}
       {syncing && <p className='notice' role='status'>{t('Updating account…')}</p>}
       {remaining > 0 && <p className='usage-small' role='status'>{t('Try again in {{seconds}}s', { seconds: remaining })}</p>}
       {account.last_error && <div className='usage-stale-notice' role='status'><strong>{t('Latest update failed')}</strong><p>{snapshot ? t('Showing the last successful data from {{time}}.', { time: formatTime(account.last_success_at, data.timezone) }) : t('No data has been collected for this account yet.')}</p><ErrorPopover label={t('Sync failed')} title={t('Account synchronization failed')} className='usage-sync-error' message={localizedAgySyncMessage(account.last_error)} detail={t('Last saved attempt: {{time}}', { time: formatTime(account.last_attempt_at, data.timezone) })} /></div>}
       <div className='member-settings-tabs account-usage-tabs agy-detail-tabs' role='tablist' aria-label={t('Account information')}><button type='button' role='tab' id='agy-account-overview' aria-selected='true' aria-controls='agy-account-overview-panel'>{t('Overview')}</button><button type='button' role='tab' aria-selected='false' disabled title={t('Coming soon')}>{t('Daily usage')}</button></div>
       <div role='tabpanel' id='agy-account-overview-panel' aria-labelledby='agy-account-overview'>
-        <section className='account-authentication agy-authentication' aria-label={t('Authentication')}><div className='account-auth-copy'><h2>{t('Authentication')}</h2><p>{t('Account authentication controls are coming soon.')}</p></div><div className='account-auth-actions'><button type='button' className='button pale' disabled><FilePenLine aria-hidden='true' />{t('Update Auth JSON')}</button><button type='button' className='button pale' disabled><Network aria-hidden='true' />{t('Update Proxy URL')}</button><button type='button' className='button pale' disabled><Power aria-hidden='true' />{t('Take offline')}</button></div></section>
+        {(admin || account.can_manage === true) && <section className='account-authentication agy-authentication' aria-label={t('Authentication')}><div className='account-auth-copy'><h2>{t('Authentication')}</h2><p>{t('Update this account’s Auth JSON when its credentials change.')}</p>{account.auth_json_updated_at && <span className='account-auth-updated'>{t('Last updated')} {formatTime(account.auth_json_updated_at, data.timezone)}</span>}{!account.current_submission_id && <span className='account-auth-updated'>{t('Available after the account submission is accepted.')}</span>}</div><div className='account-auth-actions'><button type='button' className='button pale' disabled={loading || syncing || !account.current_submission_id} onClick={() => setEditorOpen(true)}><FilePenLine aria-hidden='true' />{t('Update Auth JSON')}</button><button type='button' className='button pale' disabled><Network aria-hidden='true' />{t('Update Proxy URL')}</button><button type='button' className='button pale' disabled><Power aria-hidden='true' />{t('Take offline')}</button></div></section>}
         <div className='usage-metrics'><div><span>{t('Total spent')}</span><strong>{formatCost(snapshot?.cost_total_usd, 'USD')}</strong><small>{t(account.last_error && snapshot ? 'Last known cumulative total' : 'Cumulative total')}</small></div><div><span>{t('Input tokens')}</span><strong>{formatTokens(snapshot?.input_tokens_total, true)}</strong><small>{formatTokens(snapshot?.input_tokens_total)} {t('tokens')}</small></div><div><span>{t('Output tokens')}</span><strong>{formatTokens(snapshot?.output_tokens_total, true)}</strong><small>{formatTokens(snapshot?.output_tokens_total)} {t('tokens')}</small></div></div>
         <div className='usage-windows-panel'><div><UsageWindow label={t('5-hour usage')} value={snapshot?.usage_5h_percent} /><span className='usage-small'>{t('Resets')} {formatTime(snapshot?.reset_5h_at, data.timezone)}</span></div><div><UsageWindow label={t('7-day usage')} value={snapshot?.usage_7d_percent} /><span className='usage-small'>{t('Resets')} {formatTime(snapshot?.reset_7d_at, data.timezone)}</span></div></div>
         <section className='usage-trend-panel' aria-labelledby='agy-trend-title'><div className='usage-trend-heading'><div><h2 id='agy-trend-title'>{t('Cumulative usage')}</h2><p className='usage-small'>{t('Saved observations, collected every {{seconds}} seconds when enabled.', { seconds: data.interval_seconds.toLocaleString(currentLanguage()) })}</p></div><Select id='agy-date-range' label={t('Date range')} hiddenLabel value={days} onChange={setDays} disabled={syncing || loading} options={[{ value: '7', label: t('Last 7 days') }, { value: '30', label: t('Last 30 days') }, { value: '90', label: t('Last 90 days') }]} /></div><div className='usage-metric-tabs' role='group' aria-label={t('Trend metric')}>{(Object.keys(metricNames) as Metric[]).map(value => <button type='button' key={value} aria-pressed={metric === value} onClick={() => setMetric(value)}>{t(metricNames[value])}</button>)}</div>{loading ? <Loading label={t('Loading usage history…')} /> : <UsageTrend key={`${id}:${days}`} data={data} endpoint={`${endpoint}/${encodeURIComponent(id)}/snapshots`} days={days} metric={metric} />}</section>
         <section className='agy-daily-disabled' aria-disabled='true' aria-label={t('Daily usage')}><div><h2>{t('Daily usage')}</h2><p>{t('Coming soon')}</p></div><button type='button' className='button pale' disabled>{t('View daily usage')}<ArrowUpRight aria-hidden='true' /></button></section>
       </div>
+      {editorOpen && <AgyAuthJSONEditor key={`${userID}:${endpoint}:${id}`} userID={userID} account={account} endpoint={endpoint} onClose={() => setEditorOpen(false)} onSaved={result => void credentialsSaved(result)} />}
     </>}
   </section>;
 }

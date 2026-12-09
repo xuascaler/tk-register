@@ -11,7 +11,7 @@ import (
 )
 
 // Authentication, CSRF and administrator checks are performed by agyRoutes.
-// This surface deliberately has no credential, offline or daily-billing writes.
+// Auth JSON writes are isolated from Claude; offline and billing stay unavailable.
 func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *core.User, admin bool, route string) {
 	ctx, err := a.store.WithExchangeRate(r.Context())
 	if err != nil {
@@ -39,13 +39,25 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(route, "agy/accounts/"), "/")
-	if len(parts) < 1 || len(parts) > 3 {
+	if len(parts) < 1 || len(parts) > 5 {
 		fail(w, 404, "NOT_FOUND", "This AGY endpoint does not exist.")
 		return
 	}
 	id, err := core.ParseBusinessID(parts[0])
 	if err != nil {
 		vendorFailure(w, err)
+		return
+	}
+	if len(parts) >= 2 && parts[1] == "auth-json" {
+		if len(parts) == 2 {
+			a.agyAccountAuthJSON(w, r, user, id, admin)
+			return
+		}
+		if len(parts) >= 4 && parts[2] == "flows" {
+			a.agyAccountAuthJSONFlows(w, r, user, id, admin, strings.Join(parts[3:], "/"))
+			return
+		}
+		fail(w, 404, "NOT_FOUND", "This AGY endpoint does not exist.")
 		return
 	}
 	account, err := a.store.AGYAccount(ctx, user.ID, id, admin)

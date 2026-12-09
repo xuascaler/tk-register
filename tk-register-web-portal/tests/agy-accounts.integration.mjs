@@ -21,7 +21,7 @@ await new Promise((done, reject) => { server.once('error', reject); server.liste
 const origin = `http://127.0.0.1:${server.address().port}`;
 const timestamp = '2026-12-10T01:05:00Z';
 const snapshot = { id: '1', account_id: '8', snapshot_date: '2026-12-10', collected_at: timestamp, source_updated_at: null, account_status: 'active', upstream_status_raw: 'using', input_tokens_total: 1200000, output_tokens_total: 450000, cost_total: 72, currency: 'CNY', cost_total_usd: 10, exchange_rate_cny_per_usd: 7.2, usage_5h_percent: 26, reset_5h_at: '2026-12-10T05:00:00Z', usage_7d_percent: 42, reset_7d_at: '2026-12-14T01:00:00Z', data_source: 'website' };
-const own = { id: '8', user_id: '2', user_email: 'owner@example.test', account: 'alex.morgan@example.test', plan: 'agy/pro', vendor_id: '1', vendor_name: 'TK Register 0', current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: '', account_source: { id: 'myself', label: 'myself' }, snapshot };
+const own = { can_manage: true, id: '8', user_id: '2', user_email: 'owner@example.test', account: 'alex.morgan@example.test', plan: 'agy/pro', vendor_id: '1', vendor_name: 'TK Register 0', current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: '', account_source: { id: 'myself', label: 'myself' }, snapshot };
 const submission = { id: '12', account: own.account, plan: 'agy/pro', vendor_id: '1', vendor_name: own.vendor_name, remote_id: '860077', remote_alias: 'agy-xxxx-20261210001', status: 'accepted', created_at: timestamp };
 let browser;
 const passed = [];
@@ -103,7 +103,9 @@ try {
     await page.getByRole('button', { name: own.account, exact: true }).click();
     await expect(page.getByRole('heading', { name: own.account, exact: true })).toBeVisible();
     assert.match(page.url(), /organization=agy/);
-    for (const name of ['Update Auth JSON', 'Update Proxy URL', 'Take offline']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Update Auth JSON', exact: true })).toBeEnabled();
+    assert.equal(calls.some(call => call.path.endsWith('/auth-json')), false, 'Opening account details must not start an auth check');
+    for (const name of ['Update Proxy URL', 'Take offline']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
     await expect(page.getByRole('tab', { name: 'Daily usage', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'View daily usage', exact: true })).toBeDisabled();
     await expect(page.getByRole('img', { name: /Total spent over time/ })).toBeVisible();

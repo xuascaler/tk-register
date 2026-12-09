@@ -1,0 +1,15 @@
+.agy-auth-json-dialog .agy-auth-feedback { padding-top: 0; }
+.agy-auth-json-dialog .agy-auth-feedback .account-auth-private { margin-top: 0; }
+.agy-auth-json-dialog .agy-auth-feedback .notice + .account-auth-private,
+.agy-auth-json-dialog .agy-auth-feedback .account-auth-progress + .account-auth-private { margin-top: 16px; }
+.agy-auth-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.agy-auth-ready { display: flex; align-items: flex-start; gap: 12px; padding: 15px; border-radius: 7px; color: #377a61; background: #eef7f2; font-size: 13px; overflow-wrap: anywhere; }
+.agy-auth-ready > svg { width: 18px; flex-shrink: 0; }
+.agy-auth-ready p { margin-top: 5px; line-height: 1.6; }
+.agy-auth-json-dialog .account-auth-authorize-body > .button { min-height: 42px; }
+.agy-auth-json-dialog .account-auth-authorization > .button { align-self: flex-start; }
+@media (max-width: 480px) {
+  .agy-auth-link-actions .button { font-size: 12px; min-height: 44px; padding: 9px 12px; }
+  .agy-auth-json-dialog .account-auth-proxy .authorize-proxy-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .agy-auth-json-dialog .account-auth-proxy .authorize-proxy-row > .field { width: 100%; }
+}

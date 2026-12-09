@@ -30,6 +30,13 @@ type agyFlow struct {
 	Status, CodeHash, AccountEmail, SubmissionKey              string
 	AuthJSON                                                   map[string]any
 	ProxyCheck                                                 *agy.ProxyCheck
+	Purpose                                                    string
+	UpdateTarget                                               *agyAuthJSONFlowTarget
+	UpdateResult                                               map[string]any
+}
+
+func agySubmissionFlow(f agyFlow) bool {
+	return (f.Purpose == "" || f.Purpose == "submit") && f.UpdateTarget == nil
 }
 
 func agyFlowKey(owner uint64, id string) string {
@@ -50,6 +57,9 @@ func agyFlowView(f agyFlow) map[string]any {
 	}
 	if f.ProxyCheck != nil {
 		view["proxy_check"] = f.ProxyCheck
+	}
+	if f.Purpose == "update" && f.UpdateResult != nil {
+		view["result"] = f.UpdateResult
 	}
 	return view
 }
@@ -210,6 +220,9 @@ func (a *app) agyCredentialRoutes(w http.ResponseWriter, r *http.Request, user *
 	parts := strings.Split(strings.TrimPrefix(route, "agy/credential-flows/"), "/")
 	if len(parts) == 1 && r.Method == http.MethodGet {
 		f, _, err := a.loadAGYFlow(r.Context(), user, parts[0])
+		if err == nil && !agySubmissionFlow(f) {
+			err = agyFlowMissing()
+		}
 		if err != nil {
 			vendorFailure(w, err)
 		} else {
@@ -268,7 +281,7 @@ func (a *app) startAGYFlow(w http.ResponseWriter, r *http.Request, user *core.Us
 		vendorFailure(w, err)
 		return
 	}
-	f := agyFlow{ID: id, Provider: "agy", OwnerID: user.ID, AuthVersion: user.AuthVersion, VendorID: vendor.ID,
+	f := agyFlow{ID: id, Provider: "agy", Purpose: "submit", OwnerID: user.ID, AuthVersion: user.AuthVersion, VendorID: vendor.ID,
 		ProxyURL: proxyURL, AuthURL: auth.URL, State: auth.State, Verifier: auth.Verifier, ExpiresAt: time.Now().UTC().Add(agyFlowLifetime), Status: "awaiting_code", ProxyCheck: check}
 	if err := a.saveAGYFlow(r.Context(), f, ""); err != nil {
 		vendorFailure(w, err)
@@ -311,6 +324,10 @@ func (a *app) exchangeAGYFlow(w http.ResponseWriter, r *http.Request, user *core
 		return
 	}
 	defer release()
+	if !agySubmissionFlow(f) {
+		vendorFailure(w, agyFlowMissing())
+		return
+	}
 	code, err := agyCallback(input.CallbackURL, f.State)
 	if err != nil {
 		vendorFailure(w, err)
@@ -384,6 +401,10 @@ func (a *app) submitAGYFlow(w http.ResponseWriter, r *http.Request, user *core.U
 		return
 	}
 	defer release()
+	if !agySubmissionFlow(f) {
+		vendorFailure(w, agyFlowMissing())
+		return
+	}
 	if f.Status != "ready" || f.AuthJSON == nil {
 		fail(w, 409, "AGY_AUTHORIZATION_NOT_READY", "Complete Google authorization before submitting.")
 		return
