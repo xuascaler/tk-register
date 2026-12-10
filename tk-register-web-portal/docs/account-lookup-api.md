@@ -87,6 +87,8 @@ HTTP `200 OK` means that the owned account was found and its saved data was read
 
 All identifiers are JSON strings. All times shown below are examples.
 
+Historical records retain their saved plan value, including legacy values such as `claude/cc-max-20x` in this example. They are not renamed to the current submission options.
+
 ```json
 {
   "success": true,

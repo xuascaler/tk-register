@@ -2,11 +2,12 @@ import { t } from '../i18n';
 
 export const MAX_AUTH_BYTES = 2 * 1024 * 1024;
 export const plans = [
-  'claude/cc-max-20x',
-  'claude/cc-max-5x',
-  'claude/cc-Pro',
-  'claude/cc-Team Premium',
-  'claude/cc-Team Standard',
+  'claude/cc-enterprise',
+  'claude/cc-max',
+  'claude/cc-pro',
+  'claude/cc-team-premium',
+  'claude/cc-team-standard',
+  'claude/cc-ultra',
 ] as const;
 export const registrationLocations = [
   { value: 'US', label: 'United States' },
@@ -59,7 +60,7 @@ export function emptyDraft(): AccountDraft {
   return {
     account: '',
     password: '',
-    plan: plans[0],
+    plan: '',
     auth_json: '',
     register_location: 'US',
     register_time: '',

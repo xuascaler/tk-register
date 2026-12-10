@@ -22,7 +22,7 @@ func TestAGYParameterContractIsIndependentAndPreservesAuth(t *testing.T) {
 	params["auth_json"] = string(raw)
 	params["account"] = " AGY@EXAMPLE.COM "
 	params["proxy_url"] = "socks5://name:pass@127.0.0.1:3000"
-	params["plan"] = "agy/ultra"
+	params["plan"] = "agy/ultra-20x"
 	normalized, safe, err := ValidateAGYSubmissionInput(params)
 	if err != nil {
 		t.Fatal(err)
@@ -47,12 +47,30 @@ func TestAGYParameterContractIsIndependentAndPreservesAuth(t *testing.T) {
 	}
 }
 
+func TestAGYSubmissionPlansPreserveUltraMultipliers(t *testing.T) {
+	for _, plan := range []string{"agy/pro", "agy/ultra-5x", "agy/ultra-20x"} {
+		t.Run(plan, func(t *testing.T) {
+			params := agyValidParameters()
+			params["plan"] = plan
+			normalized, safe, err := ValidateAGYSubmissionInput(params)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if normalized["plan"] != plan || safe["plan"] != plan {
+				t.Fatal("the submitted plan multiplier was changed")
+			}
+		})
+	}
+}
+
 func TestAGYInvalidParametersFailBeforeSubmission(t *testing.T) {
 	cases := []struct {
 		name   string
 		mutate func(map[string]any)
 	}{
 		{"Claude plan", func(p map[string]any) { p["plan"] = "claude/cc-max-20x" }},
+		{"retired unspecific Ultra plan", func(p map[string]any) { p["plan"] = "agy/ultra" }},
+		{"unsupported Ultra multiplier", func(p map[string]any) { p["plan"] = "agy/ultra-10x" }},
 		{"Claude password", func(p map[string]any) { p["password"] = "never-needed" }},
 		{"Claude registration date", func(p map[string]any) { p["register_time"] = "2026-01-01" }},
 		{"bad location", func(p map[string]any) { p["register_location"] = "XX" }},

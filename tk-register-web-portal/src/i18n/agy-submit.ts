@@ -31,7 +31,7 @@ export const agySubmitMessages: Record<string, string> = {
   'Auth JSON must be 1 MiB or smaller.': 'Auth JSON 不能超过 1 MiB。',
   '{{field}} must contain a valid account email.': '{{field}} 必须是有效的账号邮箱。',
   '{{field}} must contain an object.': '{{field}} 必须包含一个对象。',
-  'Choose pro or ultra.': '请选择 pro 或 ultra 套餐。',
+  'Choose Pro, Ultra 5x, or Ultra 20x.': '请选择 Pro、Ultra 5x 或 Ultra 20x 套餐。',
   'Choose a registration location.': '请选择注册地区。',
   'Enter a valid account email.': '请输入有效的账号邮箱。',
   'Remark must be 2,000 characters or fewer.': '备注不能超过 2,000 个字符。',

@@ -15,11 +15,12 @@ type ProxyTest = { status: 'idle' | 'testing' } | { status: 'success'; check: Pr
 type Props = { user: User; onDirty: (dirty: boolean) => void; onBusy?: (busy: boolean) => void; onCreated: (id: string) => void; onHistory: () => void; onConfig: () => void };
 const methodLabels: Record<CredentialMethod, string> = { oauth: 'OAuth', setup: 'Setup Token', json: 'Import JSON', cookie: 'Cookie', token: 'Existing token' };
 const planLabels: Record<string, string> = {
-  'claude/cc-max-20x': 'Max 20x',
-  'claude/cc-max-5x': 'Max 5x',
-  'claude/cc-Pro': 'Pro',
-  'claude/cc-Team Premium': 'Team Premium',
-  'claude/cc-Team Standard': 'Team Standard',
+  'claude/cc-enterprise': 'Enterprise',
+  'claude/cc-max': 'Max',
+  'claude/cc-pro': 'Pro',
+  'claude/cc-team-premium': 'Team Premium',
+  'claude/cc-team-standard': 'Team Standard',
+  'claude/cc-ultra': 'Ultra',
 } satisfies Record<(typeof plans)[number], string>;
 const paymentLabels: Record<string, string> = { physical_credit_card: 'Physical credit card', virtual_credit_card: 'Virtual credit card', paypal: 'PayPal', apple_pay: 'Apple Pay', google_pay: 'Google Pay', third_party_payment: 'Third-party payment' };
 
@@ -69,7 +70,7 @@ export default function AuthorizeSubmit({ user, onDirty, onBusy, onCreated, onHi
   const storageKey = `tk-register:credential-flow:${user.id}`;
   const vendor = vendors?.find(item => item.id === vendorID);
   const protocols = vendor?.protocols.filter(item => item.operation === 'push') || [];
-  const vendorReady = Boolean(vendor?.enabled && vendor.configured && protocolID);
+  const vendorReady = Boolean(vendor?.enabled && vendor.configured && protocols.some(item => item.version_id === protocolID));
   const finished = stage === 'success' || stage === 'exported';
   const proxyTesting = proxyTest.status === 'testing';
   const proxyNeedsAuthorization = Boolean(flow && proxyTest.status === 'error' && ['PROXY_CHANGED', 'CREDENTIAL_FLOW_NOT_FOUND'].includes(proxyTest.code || ''));
@@ -91,6 +92,11 @@ export default function AuthorizeSubmit({ user, onDirty, onBusy, onCreated, onHi
     }).catch(cause => { if (!controller.signal.aborted) setVendorError(displayError(cause)); });
     return () => controller.abort();
   }, [vendorAttempt]);
+  useEffect(() => {
+    if (!vendors) return;
+    const available = vendors.find(item => item.id === vendorID)?.protocols.filter(item => item.operation === 'push') || [];
+    setProtocolID(current => available.some(item => item.version_id === current) ? current : available[0]?.version_id || '');
+  }, [vendors, vendorID, protocolID]);
   useEffect(() => {
     let saved;
     try { saved = readFlowMetadata(sessionStorage.getItem(storageKey)); } catch { return; }
@@ -317,7 +323,7 @@ export default function AuthorizeSubmit({ user, onDirty, onBusy, onCreated, onHi
           <div className='field'><label htmlFor='auto-declared-email'>{t('Account email')} <span className='muted small'>{t('Optional')}</span></label><input id='auto-declared-email' type='email' value={declaredEmail} onChange={event => setDeclaredEmail(event.target.value)} disabled={Boolean(busy) || finished || hasCredentials} placeholder={t('Read from authorization if left blank')} autoComplete='off' /><p className='field-help'>{t('We’ll confirm if the authorized email differs.')}</p></div>
         </div>
         <details className='authorize-settings' open={settingsOpen} onToggle={event => setSettingsOpen(event.currentTarget.open)}>
-          <summary><div><span className='authorize-settings-label'>{t('Account settings')}</span><div className='authorize-default-summary'><span>{planLabels[draft.plan] || draft.plan} · {draft.register_location} · {t(paymentLabels[draft.payment_method] || 'No payment method')} · {draft.register_device} · {draft.balance}% · {draft.tags}</span><span>{draft.plan_start_time} → {draft.plan_end_time} · Asia/Shanghai</span></div></div><span className='authorize-settings-edit'>{t('Edit')}<ChevronDown aria-hidden='true' /></span></summary>
+          <summary><div><span className='authorize-settings-label'>{t('Account settings')}</span><div className='authorize-default-summary'><span>{planLabels[draft.plan] || draft.plan || t('Select a plan')} · {draft.register_location} · {t(paymentLabels[draft.payment_method] || 'No payment method')} · {draft.register_device} · {draft.balance}% · {draft.tags}</span><span>{draft.plan_start_time} → {draft.plan_end_time} · Asia/Shanghai</span></div></div><span className='authorize-settings-edit'>{t('Edit')}<ChevronDown aria-hidden='true' /></span></summary>
           <div className='authorize-settings-body'>
             {vendors && <div className='form-grid'><Select id='auto-vendor' label={t('Vendor')} value={vendorID} options={vendors.map(item => ({ value: item.id, label: item.name }))} disabled={locked || hasCredentials} onChange={value => { setVendorID(value); setProtocolID(vendors.find(item => item.id === value)?.protocols.find(item => item.operation === 'push')?.version_id || ''); }} /><Select id='auto-protocol' label={t('Protocol')} value={protocolID} options={protocols.map(item => ({ value: item.version_id, label: `${item.name} · v${item.version}` }))} disabled={locked || hasCredentials} onChange={setProtocolID} /></div>}
             <div><PasswordField {...attrs('password')} label={t('Submission password')} autoComplete='new-password' placeholder={t('Leave blank to generate a 24-character password')} /><p className='field-help'>{t('Used in the submission. Your Claude login password is not changed.')}</p>{fieldError('password')}</div>

@@ -61,7 +61,7 @@ func TestMySQLSubmissionPersistence(t *testing.T) {
 		auth := credentialTestAuth()
 		auth["email"] = email
 		return map[string]any{
-			"plan": "claude/cc-Team Premium", "account": email, "password": "synthetic-password", "register_location": "MY",
+			"plan": "claude/cc-team-premium", "account": email, "password": "synthetic-password", "register_location": "MY",
 			"register_time": "2026-10-01", "plan_start_time": "2026-10-01", "plan_end_time": "2026-11-01", "auth_json": auth,
 		}
 	}
@@ -71,7 +71,7 @@ func TestMySQLSubmissionPersistence(t *testing.T) {
 		base := time.Now().UTC().Add(-time.Hour)
 		for i := range parallel {
 			email := fmt.Sprintf("auth-history-%d@example.com", i)
-			submissions = append(submissions, syncSubmission(t, store, owner.ID, 1, version.ID, email, "claude/cc-Team Premium", "accepted", fmt.Sprint(1000+i), base.Add(time.Duration(i)*time.Millisecond)))
+			submissions = append(submissions, syncSubmission(t, store, owner.ID, 1, version.ID, email, "claude/cc-team-premium", "accepted", fmt.Sprint(1000+i), base.Add(time.Duration(i)*time.Millisecond)))
 		}
 		if _, err := store.CollectionTargets(context.Background(), owner.ID, 0); err != nil {
 			t.Fatal(err)

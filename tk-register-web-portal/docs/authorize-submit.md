@@ -10,8 +10,8 @@ browser authorization drafts.
 ## Workflow
 
 1. Choose **Auto submit** or **Generate JSON only**. Enter an account proxy. An
-   expected account email is optional. Expand **Account settings** to override
-   the submission defaults. **Test connection** checks the proxy and displays its
+   expected account email is optional. Expand **Account settings**, choose the
+   current Claude plan, and review the submission defaults. **Test connection** checks the proxy and displays its
    exit IP and elapsed time. It does not generate an authorization link or submit
    an account. Changing the proxy clears the previous test result.
 2. Select OAuth, Setup Token, or Import JSON. Cookie/sessionKey and existing-token
@@ -44,7 +44,7 @@ are today; plan end is today plus 30 days.
 
 | Setting | Default |
 | --- | --- |
-| Plan | `claude/cc-max-20x` |
+| Plan | Blank; explicitly choose the account's current plan |
 | Registration location | `US` |
 | Payment method | `physical_credit_card` |
 | Registration device | `Windows` |
@@ -52,6 +52,14 @@ are today; plan end is today plus 30 days.
 | Tag | `速刷` |
 | Warranty period and remark | Blank |
 | Submission password | Generate 24 random characters when blank |
+
+Current submission plans are `claude/cc-enterprise`, `claude/cc-max`,
+`claude/cc-pro`, `claude/cc-team-premium`, `claude/cc-team-standard`, and
+`claude/cc-ultra`. Both submission tabs use these exact values. Resuming an
+authorization with a legacy plan clears that selection and requires choosing a
+current plan; old Max 5x/20x values are not automatically mapped. The authorization
+and its credentials are retained. Historical submissions retain their saved
+plan values.
 
 Generated passwords include upper/lowercase letters, digits, and a special
 character. The password is retained through an in-page submission retry. This

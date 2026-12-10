@@ -76,19 +76,19 @@ try {
       await expect(page.locator('#authorize-submit-panel').getByText('AGY platform settings are unavailable.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Generate authorization link', exact: true })).toHaveCount(0);
     } else {
-      await choose('agy-authorize-plan', 'ultra');
+      await choose('agy-authorize-plan', 'Ultra 20x');
       await page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
       await expect(page.locator('#submit-organization')).toHaveText('AGY');
       await expect(page.locator('#agy-upload-account')).toBeVisible();
       await expect(page.getByLabel('Account password', { exact: true })).toHaveCount(0);
       await page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
-      await expect(page.locator('#agy-authorize-plan')).toHaveText('ultra');
+      await expect(page.locator('#agy-authorize-plan')).toHaveText('Ultra 20x');
       const mode = ['upload', 'unknown'].includes(scenario) ? 'upload' : 'authorize';
       if (mode === 'upload') await page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
       const panel = page.locator(mode === 'upload' ? '#manual-submit-panel' : '#authorize-submit-panel');
       await panel.getByRole('button', { name: mode === 'upload' ? 'Submit account' : 'Generate authorization link', exact: true }).click();
       assert.equal(calls.filter(call => ['/agy/submissions', '/agy/credential-flows'].includes(call.path) && call.method === 'POST').length, 0);
-      await choose(`agy-${mode}-plan`, 'pro'); await choose(`agy-${mode}-register_location`, 'Japan');
+      await choose(`agy-${mode}-plan`, 'Pro'); await choose(`agy-${mode}-register_location`, 'Japan');
       await page.locator(`#agy-${mode}-plan_start_time`).fill('2026-12-10'); await page.locator(`#agy-${mode}-plan_end_time`).fill('2027-01-10');
       if (mode === 'upload') {
         await panel.locator('input[type=file]').setInputFiles({ name: 'agy-auth.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(auth)) });

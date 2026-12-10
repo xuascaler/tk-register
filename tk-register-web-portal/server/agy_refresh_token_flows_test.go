@@ -36,12 +36,12 @@ func (f *fakeAGYRefreshTokenClient) ImportRefreshTokenWithPlan(ctx context.Conte
 const agyRTImportRoute = "agy/credential-flows/import-rt"
 
 func TestAGYRefreshTokenImportEncryptedFlowAndSubmission(t *testing.T) {
-	for _, selection := range []string{"", "auto", "agy/pro", "agy/ultra"} {
+	for _, selection := range []string{"", "auto", "agy/pro", "agy/ultra-5x", "agy/ultra-20x"} {
 		for _, proxyURL := range []string{"", "socks5://proxy-user:proxy-password@8.8.8.8:1080"} {
 			t.Run(selection+"/"+map[bool]string{true: "direct", false: "proxy"}[proxyURL == ""], func(t *testing.T) {
 				finalPlan := "agy/pro"
 				if proxyURL != "" {
-					finalPlan = "agy/ultra"
+					finalPlan = "agy/ultra-20x"
 				}
 				responsePlan := finalPlan
 				if selection != "" && selection != "auto" {
@@ -174,11 +174,11 @@ func TestAGYRefreshTokenImportEncryptedFlowAndSubmission(t *testing.T) {
 				params["account"] = "another@example.com"
 				requireStatus(t, request(t, a, "POST", "agy/submissions", body, cookie, csrf), 400)
 				params["account"] = "agy-account@example.com"
-				otherPlan := "agy/ultra"
+				otherPlan := "agy/ultra-5x"
 				if finalPlan == otherPlan {
 					otherPlan = "agy/pro"
 				}
-				for _, invalidPlan := range []any{otherPlan, "", nil, 1, map[string]any{"plan": finalPlan}} {
+				for _, invalidPlan := range []any{otherPlan, "agy/ultra", "", nil, 1, map[string]any{"plan": finalPlan}} {
 					params["plan"] = invalidPlan
 					w = request(t, a, "POST", "agy/submissions", body, cookie, csrf)
 					requireStatus(t, w, 409)
@@ -238,7 +238,7 @@ func TestAGYRefreshTokenRejectsInvalidInputAndUnsafeResults(t *testing.T) {
 	for _, token := range []string{"", "   ", "first\nsecond", "contains space", "null\x00token", strings.Repeat("r", 8193)} {
 		requireStatus(t, request(t, a, "POST", agyRTImportRoute, map[string]string{"vendor_id": vendor.ID, "refresh_token": token}, cookie, csrf), 400)
 	}
-	for _, plan := range []any{"Auto", " auto ", "pro", "agy/free", "unknown", 1, true, []string{"agy/pro"}} {
+	for _, plan := range []any{"Auto", " auto ", "pro", "agy/free", "agy/ultra", "agy/ultra-10x", "unknown", 1, true, []string{"agy/pro"}} {
 		w := request(t, a, "POST", agyRTImportRoute, map[string]any{"vendor_id": vendor.ID, "refresh_token": "valid-rt", "plan": plan}, cookie, csrf)
 		requireStatus(t, w, 400)
 	}
@@ -264,6 +264,9 @@ func TestAGYRefreshTokenRejectsInvalidInputAndUnsafeResults(t *testing.T) {
 		}},
 		{"unsupported-plan", func(context.Context, string) (agy.Credentials, error) {
 			return agy.Credentials{Email: "agy-account@example.com", AuthJSON: agyTestAuth(), Plan: "agy/free"}, nil
+		}},
+		{"retired-plan", func(context.Context, string) (agy.Credentials, error) {
+			return agy.Credentials{Email: "agy-account@example.com", AuthJSON: agyTestAuth(), Plan: "agy/ultra"}, nil
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -292,7 +295,7 @@ func TestAGYRefreshTokenRejectsInvalidInputAndUnsafeResults(t *testing.T) {
 	}
 }
 
-// A flow created before automatic detection must not use a plan supplied by
+// An unverified or retired flow plan must not use a replacement supplied by
 // either an old browser or a forged request. A fresh validation is required.
 func TestAGYRefreshTokenRejectsUnverifiedPlanFlows(t *testing.T) {
 	a, _, _ := fixture(t)
@@ -304,7 +307,15 @@ func TestAGYRefreshTokenRejectsUnverifiedPlanFlows(t *testing.T) {
 		calls.Add(1)
 		return remoteResponse(200, `{"id":860077,"alias":"agy-test-20261210001"}`), nil
 	})
-	for _, plan := range []string{"", "agy/free", "unknown", "pro"} {
+	for _, binding := range []struct{ detected, selected string }{
+		{"", ""},
+		{"agy/free", ""},
+		{"agy/ultra", ""},
+		{"unknown", ""},
+		{"pro", ""},
+		{"agy/pro", "agy/ultra"},
+		{"agy/ultra-20x", "agy/ultra"},
+	} {
 		id, err := randomToken()
 		if err != nil {
 			t.Fatal(err)
@@ -313,7 +324,8 @@ func TestAGYRefreshTokenRejectsUnverifiedPlanFlows(t *testing.T) {
 			ID: id, Provider: "agy", Purpose: "submit", CredentialSource: "refresh_token",
 			OwnerID: owner.ID, AuthVersion: owner.AuthVersion, VendorID: vendor.ID,
 			ExpiresAt: time.Now().UTC().Add(agyFlowLifetime), Status: "ready",
-			AccountEmail: "agy-account@example.com", AuthJSON: agyTestAuth(), DetectedPlan: plan,
+			AccountEmail: "agy-account@example.com", AuthJSON: agyTestAuth(),
+			DetectedPlan: binding.detected, SelectedPlan: binding.selected,
 		}
 		if err := a.saveAGYFlow(context.Background(), flow, ""); err != nil {
 			t.Fatal(err)

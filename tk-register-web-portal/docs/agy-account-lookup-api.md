@@ -127,7 +127,7 @@ collection attempt succeeded. All IDs are JSON strings. Values below are example
 | `username` | Normalized TK login email of the token owner. |
 | `account` | Saved submitted AGY account identifier. Matching is normalized even if the saved display value preserves case. |
 | `vendor` | `tk-register-0`. |
-| `plan` | Saved AGY plan, such as `agy/pro` or `agy/ultra`. |
+| `plan` | Saved AGY plan, such as `agy/pro`, `agy/ultra-5x` or `agy/ultra-20x`. Historical records may still return `agy/ultra`; their saved values are not rewritten. |
 | `remote_id` | Submit's upstream **Return ID**, or `null` when unavailable. |
 | `platform_account_id` | Separate platform account ID obtained by website synchronization, or `null` when not yet identified. |
 | `submission_status` | Latest saved submission state: for example `accepted`, `failed`, `running`, or `unknown`. |

@@ -71,6 +71,18 @@ test('AGY metadata is validated before authorization without requiring upload cr
   assert.equal(emptyAgyDraft().plan, '');
 });
 
+test('AGY new submissions require an upstream plan without rewriting historical plans', () => {
+  for (const mode of ['authorize', 'upload'] as const) {
+    for (const plan of ['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x']) {
+      assert.deepEqual(validateAgyDraft({ ...draft, plan }, mode), {});
+      assert.equal(agyParameters({ ...draft, plan }, mode).plan, plan);
+    }
+    assert.equal(validateAgyDraft({ ...draft, plan: 'agy/ultra' }, mode).plan, 'Choose Pro, Ultra 5x, or Ultra 20x.');
+  }
+  const historical = { submission: { id: 'legacy', status: 'accepted', plan: 'agy/ultra', remote_id: '123', remote_alias: 'agy-xxxx-123' } } as AgySubmissionDetail;
+  assert.equal(confirmedAgySubmission(historical).submission.plan, 'agy/ultra');
+});
+
 test('AGY parameters exclude Claude business fields and flow submissions exclude all Auth JSON', () => {
   const uploaded = agyParameters(draft, 'upload');
   assert.equal(uploaded.auth_json, JSON.stringify(auth));

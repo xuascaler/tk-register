@@ -33,7 +33,7 @@ let browser;
 
 try {
   browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
-  for (const width of [1280, 393]) for (const scenario of ['pro', 'ultra', 'invalid', 'missing-plan', 'invalid-plan', 'rejected', 'unknown', 'network', 'expiry', 'reset', 'switch', 'validation', 'manual-pro', 'manual-ultra', 'manual-unknown-plan', 'auto-query-failed', 'plan-change']) {
+  for (const width of [1280, 393]) for (const scenario of ['pro', 'ultra-5x', 'ultra', 'invalid', 'missing-plan', 'invalid-plan', 'ambiguous-plan', 'rejected', 'unknown', 'network', 'expiry', 'reset', 'switch', 'validation', 'manual-pro', 'manual-ultra-5x', 'manual-ultra', 'manual-unknown-plan', 'auto-query-failed', 'plan-change']) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, locale: 'en-US', timezoneId: 'America/Los_Angeles' });
     const page = await context.newPage();
     const unexpected = [], errors = [], calls = [], dialogs = [], releases = [];
@@ -61,13 +61,14 @@ try {
         assert.equal(body.vendor_id, vendor.id);
         assert.equal(typeof body.refresh_token, 'string');
         assert.equal(body.refresh_token, body.refresh_token.trim());
-        assert.ok(['auto', 'agy/pro', 'agy/ultra'].includes(body.plan), 'import must explicitly send the selected plan mode');
+        assert.ok(['auto', 'agy/pro', 'agy/ultra-5x', 'agy/ultra-20x'].includes(body.plan), 'import must explicitly send the selected plan mode');
         assert.deepEqual(Object.keys(body).sort(), body.proxy_url ? ['plan', 'proxy_url', 'refresh_token', 'vendor_id'] : ['plan', 'refresh_token', 'vendor_id']);
         if (scenario === 'pro' && body.refresh_token === 'fixture-alpha') await new Promise(done => { releaseVerify = done; releases.push(done); });
         if (body.refresh_token === 'fixture-invalid') return reply(502, { success: false, code: 'UPSTREAM_REJECTED', message: 'Google rejected the refresh token request. Check the refresh token or authorize the account again.' });
         if (body.plan === 'auto' && body.refresh_token === 'fixture-plan-query-failed') return reply(502, { success: false, code: 'AGY_PLAN_QUERY_FAILED', message: 'Unable to read this account’s AGY plan. Check the connection and try again.' });
+        if (body.plan === 'auto' && body.refresh_token === 'fixture-ambiguous-plan') return reply(400, { success: false, code: 'PLAN_UNSUPPORTED', message: 'Google could not confirm a supported AGY plan. Select Pro, Ultra 5x, or Ultra 20x manually and validate the refresh token again.' });
         const email = `${body.refresh_token.replace('fixture-', '')}@example.test`;
-        const plan = body.plan !== 'auto' ? body.plan : body.refresh_token === 'fixture-missing-plan' ? undefined : body.refresh_token === 'fixture-invalid-plan' ? 'agy/free' : ['fixture-beta', 'fixture-rejected', 'fixture-network'].includes(body.refresh_token) ? 'agy/ultra' : 'agy/pro';
+        const plan = body.plan !== 'auto' ? body.plan : body.refresh_token === 'fixture-missing-plan' ? undefined : body.refresh_token === 'fixture-invalid-plan' ? 'agy/free' : body.refresh_token === 'fixture-lite' ? 'agy/ultra-5x' : ['fixture-beta', 'fixture-rejected', 'fixture-network'].includes(body.refresh_token) ? 'agy/ultra-20x' : 'agy/pro';
         const flow = { flow_id: `agy-rt-flow-${++flowSequence}`, status: 'ready', expires_at: new Date(now + 30 * 60 * 1000).toISOString(), account_email: email, plan };
         flows.set(flow.flow_id, { ...flow, token: body.refresh_token, planMode: body.plan });
         return ok(flow);
@@ -156,9 +157,9 @@ try {
       await page.locator('#rt-submit-tab').click();
       await freshForm();
 
-      if (scenario === 'pro' || scenario === 'ultra') {
-        const token = scenario === 'pro' ? 'fixture-alpha' : 'fixture-beta';
-        const plan = scenario === 'pro' ? 'agy/pro' : 'agy/ultra';
+      if (['pro', 'ultra-5x', 'ultra'].includes(scenario)) {
+        const token = scenario === 'pro' ? 'fixture-alpha' : scenario === 'ultra-5x' ? 'fixture-lite' : 'fixture-beta';
+        const plan = scenario === 'pro' ? 'agy/pro' : scenario === 'ultra-5x' ? 'agy/ultra-5x' : 'agy/ultra-20x';
         await fill(` ${token} `, { custom: true });
         await screenshot('form');
         if (scenario === 'pro') {
@@ -207,11 +208,11 @@ try {
         await expect(panel.locator('.agy-rt-result-meta dd').filter({ hasText: /^agy-xxxx-/ })).toHaveCount(1);
         await expect(panel.getByRole('button', { name: 'Submit account', exact: true })).toHaveCount(0);
         await screenshot('results');
-      } else if (['manual-pro', 'manual-ultra', 'manual-unknown-plan'].includes(scenario)) {
-        const plan = scenario === 'manual-ultra' ? 'agy/ultra' : 'agy/pro';
+      } else if (['manual-pro', 'manual-ultra-5x', 'manual-ultra', 'manual-unknown-plan'].includes(scenario)) {
+        const plan = scenario === 'manual-ultra' ? 'agy/ultra-20x' : scenario === 'manual-ultra-5x' ? 'agy/ultra-5x' : 'agy/pro';
         // Opposite auto tiers and an unsupported auto tier must not override a manual choice.
         const token = scenario === 'manual-pro' ? 'fixture-beta' : scenario === 'manual-ultra' ? 'fixture-alpha' : 'fixture-invalid-plan';
-        await choose('agy-rt-plan', plan === 'agy/pro' ? 'Pro' : 'Ultra');
+        await choose('agy-rt-plan', plan === 'agy/pro' ? 'Pro' : plan === 'agy/ultra-5x' ? 'Ultra 5x' : 'Ultra 20x');
         await fill(token);
         await screenshot('form');
         await verify();
@@ -238,7 +239,7 @@ try {
       } else if (scenario === 'plan-change') {
         await fill('fixture-beta');
         await verify();
-        await expect(panel.locator('.agy-rt-detected-plan')).toHaveText('Detected plan: agy/ultra');
+        await expect(panel.locator('.agy-rt-detected-plan')).toHaveText('Detected plan: agy/ultra-20x');
         const originalFlowID = [...flows.keys()][0];
         await panel.getByRole('button', { name: 'Back', exact: true }).click();
         await expect(page.locator('#agy-rt-plan')).toHaveText('Auto');
@@ -258,14 +259,19 @@ try {
         assert.equal(flows.get(revisedFlowID).plan, 'agy/pro');
         await expect(panel.locator('.agy-rt-detected-plan')).toHaveText('Selected plan: agy/pro');
         await screenshot('results');
-      } else if (scenario === 'auto-query-failed') {
-        await fill('fixture-plan-query-failed');
+      } else if (scenario === 'auto-query-failed' || scenario === 'ambiguous-plan') {
+        await fill(scenario === 'ambiguous-plan' ? 'fixture-ambiguous-plan' : 'fixture-plan-query-failed');
         await verify();
         assert.equal(imports()[0].body.plan, 'auto');
         await expect(panel.getByRole('button', { name: 'Submit account', exact: true })).toBeDisabled();
         await expect(panel.getByText('Validation failed', { exact: true })).toHaveCount(1);
         await expect(panel.locator('.agy-rt-detected-plan')).toHaveCount(0);
         assert.equal(submissions().length, 0, 'Auto must not silently choose a paid plan when detection fails');
+        if (scenario === 'ambiguous-plan') {
+          await expect(panel.getByText('Google could not confirm a supported AGY plan. Select Pro, Ultra 5x, or Ultra 20x manually and validate the refresh token again.', { exact: true })).toBeVisible();
+          await choose('site-language', '简体中文');
+          await expect(panel.getByText('Google 未能确认受支持的 AGY 套餐。请手动选择 Pro、Ultra 5x 或 Ultra 20x，然后重新验证刷新令牌。', { exact: true })).toBeVisible();
+        }
         await screenshot('validation-failed');
       } else if (['invalid', 'missing-plan', 'invalid-plan'].includes(scenario)) {
         await fill(`fixture-${scenario}`);
@@ -301,7 +307,7 @@ try {
         assert.equal(submissions().length, 0, 'expired flows must not reach the submit endpoint');
         await screenshot('results');
       } else if (scenario === 'reset') {
-        await choose('agy-rt-plan', 'Ultra');
+        await choose('agy-rt-plan', 'Ultra 20x');
         await fill('fixture-alpha', { custom: true });
         await panel.getByRole('button', { name: 'Show', exact: true }).click();
         await expect(page.locator('#agy-rt-tokens')).toHaveAttribute('type', 'text');
@@ -331,7 +337,7 @@ try {
         await expect(page.locator('#agy-upload-account')).toBeVisible();
         await page.locator('#rt-submit-tab').click();
         await freshForm();
-        await choose('agy-rt-plan', 'Ultra');
+        await choose('agy-rt-plan', 'Ultra 5x');
         await fill('fixture-beta');
         await verify();
         await page.locator('#authorize-submit-tab').click();

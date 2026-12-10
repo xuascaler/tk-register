@@ -135,7 +135,7 @@ export const dailyUsageModelFields: FieldDefinition[] = [
 ];
 
 export const submissionFields: FieldDefinition[] = [
-  { name: 'plan', type: 'string', required: true, description: 'claude/cc-max-20x, claude/cc-max-5x, claude/cc-Pro, claude/cc-Team Premium, or claude/cc-Team Standard. The vendor must authorize the selected plan.' },
+  { name: 'plan', type: 'string', required: true, description: 'claude/cc-enterprise, claude/cc-max, claude/cc-pro, claude/cc-team-premium, claude/cc-team-standard, or claude/cc-ultra. The vendor must authorize the selected plan. Legacy plan values are not accepted for new submissions; choose the current plan explicitly.' },
   { name: 'account', type: 'string', required: true, description: 'Account login ID or email. Maximum 254 UTF-8 bytes; whitespace is not allowed. Accepted or currently running submissions for the same user, vendor, and account block another submission.' },
   { name: 'password', type: 'string', required: true, description: 'The submitted account’s password, not your TK Register password. Nonempty; maximum 1,024 UTF-8 bytes.' },
   { name: 'auth_json', type: 'object | string', required: true, description: 'An authentication JSON object, or a string containing that object’s JSON. Maximum 2 MiB. All 13 fields listed below are required.' },
@@ -190,7 +190,7 @@ export const lookupResponseFields: FieldDefinition[] = [
   { name: 'username', type: 'string', description: 'The normalized TK Register email of the authenticated account owner.' },
   { name: 'account', type: 'string', description: 'The submitted account login ID or email.' },
   { name: 'vendor', type: 'string', description: 'tk-register-0 for this endpoint.' },
-  { name: 'plan', type: 'string', description: 'The saved Claude plan.' },
+  { name: 'plan', type: 'string', description: 'The saved Claude plan. Historical records retain their original plan value; they are not renamed to the current submission options.' },
   { name: 'remote_id', type: 'string | null', description: 'Account ID returned by the vendor’s submission API, when available.' },
   { name: 'platform_account_id', type: 'string | null', description: 'Account ID found by website collection. It may differ from remote_id.' },
   { name: 'submission_status', type: 'string', description: 'Latest saved submission state, such as accepted, running, failed, or unknown. This is separate from snapshot.account_status.' },
@@ -202,7 +202,7 @@ export const lookupResponseFields: FieldDefinition[] = [
 ];
 
 export const agyLookupResponseFields: FieldDefinition[] = lookupResponseFields.map(field => {
-  if (field.name === 'plan') return { ...field, description: 'The saved AGY plan, such as agy/pro or agy/ultra.' };
+  if (field.name === 'plan') return { ...field, description: 'The saved AGY plan, such as agy/pro, agy/ultra-5x, or agy/ultra-20x. Historical records may still return agy/ultra.' };
   if (field.name === 'remote_id') return { ...field, description: 'The Return ID from the AGY submission response, encoded as a string. This is separate from platform_account_id.' };
   if (field.name === 'platform_account_id') return { ...field, description: 'The platform account ID obtained by AGY website synchronization, for example 41169. Null before a platform account is identified.' };
   return field;
@@ -309,7 +309,7 @@ export const authJSONUpdateErrors: ErrorDefinition[] = [
 ];
 
 export const sampleSubmission = {
-  plan: 'claude/cc-max-20x',
+  plan: 'claude/cc-pro',
   account: 'claude.user@example.com',
   password: 'YOUR_ACCOUNT_PASSWORD',
   auth_json: {

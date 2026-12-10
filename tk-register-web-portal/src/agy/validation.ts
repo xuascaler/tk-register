@@ -1,15 +1,21 @@
 import { AuthFieldError } from '../submissions/validation';
+import { agyPlanDates } from './plan-dates';
+import type { AgyPlan } from './types';
 
 export const AGY_AUTH_LIMIT = 1024 * 1024;
-export const agyPlans = [{ value: 'agy/pro', label: 'pro' }, { value: 'agy/ultra', label: 'ultra' }];
+export const agyPlans = [
+  { value: 'agy/pro', label: 'Pro' },
+  { value: 'agy/ultra-5x', label: 'Ultra 5x' },
+  { value: 'agy/ultra-20x', label: 'Ultra 20x' },
+] satisfies { value: AgyPlan; label: string }[];
 const countries: Record<string, string> = {
   US: 'United States', VN: 'Vietnam', SG: 'Singapore', GB: 'United Kingdom', MY: 'Malaysia', DE: 'Germany', ID: 'Indonesia', HK: 'Hong Kong', ZA: 'South Africa', PH: 'Philippines', CA: 'Canada', KR: 'South Korea', FR: 'France', JP: 'Japan', TW: 'Taiwan', PT: 'Portugal', AU: 'Australia', IT: 'Italy', NL: 'Netherlands', BR: 'Brazil', NZ: 'New Zealand', PK: 'Pakistan', IN: 'India', ES: 'Spain', DK: 'Denmark', NP: 'Nepal', IL: 'Israel', EG: 'Egypt', FI: 'Finland', AE: 'United Arab Emirates', PE: 'Peru', KH: 'Cambodia', KE: 'Kenya', GE: 'Georgia', TH: 'Thailand', MX: 'Mexico', LT: 'Lithuania', IE: 'Ireland', NG: 'Nigeria',
 };
 export const agyLocations = Object.entries(countries).map(([value, label]) => ({ value, label }));
 export type AgyDraft = { account: string; plan: string; register_location: string; plan_start_time: string; plan_end_time: string; proxy_url: string; remark: string; auth_json: string };
 export type AgyErrors = Partial<Record<keyof AgyDraft, string | AuthFieldError>>;
-export function emptyAgyDraft(): AgyDraft {
-  return { account: '', plan: '', register_location: '', plan_start_time: '', plan_end_time: '', proxy_url: '', remark: '', auth_json: '' };
+export function emptyAgyDraft(now = new Date()): AgyDraft {
+  return { account: '', plan: '', register_location: '', ...agyPlanDates(now), proxy_url: '', remark: '', auth_json: '' };
 }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
 export function sameAgyEmail(a: string, b: string) { return a.trim().toLowerCase() === b.trim().toLowerCase(); }
@@ -43,7 +49,7 @@ export function parseAgyAuthJSON(text: string): Record<string, unknown> {
 }
 export function validateAgyDraft(draft: AgyDraft, mode: 'authorize' | 'upload'): AgyErrors {
   const errors: AgyErrors = {};
-  if (!agyPlans.some(plan => plan.value === draft.plan)) errors.plan = 'Choose pro or ultra.';
+  if (!agyPlans.some(plan => plan.value === draft.plan)) errors.plan = 'Choose Pro, Ultra 5x, or Ultra 20x.';
   if (!agyLocations.some(location => location.value === draft.register_location)) errors.register_location = 'Choose a registration location.';
   for (const key of ['plan_start_time', 'plan_end_time'] as const) if (!validAgyDate(draft[key])) errors[key] = 'Choose a valid date.';
   if (validAgyDate(draft.plan_start_time) && validAgyDate(draft.plan_end_time) && draft.plan_end_time <= draft.plan_start_time) errors.plan_end_time = 'Plan end date must be after the plan start date.';

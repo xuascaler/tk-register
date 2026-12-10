@@ -107,6 +107,9 @@ try {
     const fieldNames = await activePanel().locator('tbody th code').allTextContents();
     for (const field of ['plan', 'account', 'auth_json', 'register_location', 'plan_start_time', 'plan_end_time']) assert.ok(fieldNames.includes(field), `Missing AGY parameter ${field}`);
     for (const field of ['password', 'register_time', 'payment_method', 'claude_device_ids']) assert.equal(fieldNames.includes(field), false, `Claude-only parameter leaked into AGY: ${field}`);
+    const planRow = activePanel().locator('tbody tr').filter({ has: page.locator('th code', { hasText: /^plan$/ }) });
+    for (const plan of ['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x']) await expect(planRow).toContainText(plan);
+    await expect(planRow).toContainText(initialLanguage === 'zh-CN' ? '新提交不再接受旧值 agy/ultra' : 'Legacy agy/ultra is not accepted for new submissions');
     await expectFits();
     await page.screenshot({ path: resolve(output, `${initialLanguage}-${width}-parameters.png`), fullPage: true });
 
@@ -123,7 +126,7 @@ try {
     const bodyMatch = curl.match(/<<'JSON'\s*\n([\s\S]+)\nJSON\s*$/);
     assert.ok(bodyMatch, 'cURL must include a complete JSON example');
     const body = JSON.parse(bodyMatch[1]);
-    assert.ok(['agy/pro', 'agy/ultra'].includes(body.plan));
+    assert.ok(['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x'].includes(body.plan));
     assert.equal(body.account, body.auth_json.id_token_email);
     assert.equal(typeof body.auth_json.token.access_token, 'string');
     assert.equal(typeof body.auth_json.token.refresh_token, 'string');

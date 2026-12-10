@@ -17,13 +17,13 @@ func (c *Client) ImportRefreshToken(ctx context.Context, refreshToken string) (C
 }
 
 // ImportRefreshTokenWithPlan verifies credentials and either detects the current
-// plan or keeps the caller's explicit Pro/Ultra selection. Manual selection does
+// plan or keeps the caller's explicit Pro/Ultra 5x/Ultra 20x selection. Manual selection does
 // not query or change the Google subscription.
 func (c *Client) ImportRefreshTokenWithPlan(ctx context.Context, refreshToken, selection string) (Credentials, error) {
 	if selection == "" {
 		selection = "auto"
 	}
-	if selection != "auto" && selection != "agy/pro" && selection != "agy/ultra" {
+	if selection != "auto" && selection != "agy/pro" && selection != "agy/ultra-5x" && selection != "agy/ultra-20x" {
 		return Credentials{}, failure("plan", "INVALID_PLAN_SELECTION", 0)
 	}
 	refreshToken = strings.TrimSpace(refreshToken)

@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { AuthFieldError, authFields, emptyDraft, MAX_AUTH_BYTES, parseAuthJSON, vendorTimestamp, type AccountDraft } from './validation';
+import { AuthFieldError, authFields, emptyDraft, MAX_AUTH_BYTES, parseAuthJSON, plans, vendorTimestamp, type AccountDraft } from './validation';
 import { APIError } from '../api';
 
 export type CredentialMethod = 'oauth' | 'setup' | 'json' | 'cookie' | 'token';
@@ -155,6 +155,10 @@ export function readFlowMetadata(value: string | null, now = Date.now()): FlowMe
     const data = JSON.parse(value) as FlowMetadata;
     if (data.version !== 1 || typeof data.flow_id !== 'string' || !data.flow_id || !Number.isFinite(Date.parse(data.expires_at)) || Date.parse(data.expires_at) <= now || !['oauth', 'setup', 'json', 'cookie', 'token'].includes(data.method) || !['submit', 'export'].includes(data.goal)) return null;
     // Rebuild the allowlist even when browser storage has been modified.
-    return { version: 1, flow_id: data.flow_id, expires_at: data.expires_at, method: data.method, goal: data.goal, setup_kind: data.setup_kind === 'official' ? 'official' : 'full', vendor_id: typeof data.vendor_id === 'string' ? data.vendor_id : '', protocol_version_id: typeof data.protocol_version_id === 'string' ? data.protocol_version_id : '', client_request_key: typeof data.client_request_key === 'string' ? data.client_request_key : '', preferences: Object.fromEntries(preferenceKeys.filter(key => typeof data.preferences?.[key] === 'string').map(key => [key, data.preferences[key]])) };
+    const preferences = Object.fromEntries(preferenceKeys.filter(key => typeof data.preferences?.[key] === 'string').map(key => [key, data.preferences[key]]));
+    // Old Max multipliers have no confirmed mapping to the current plans.
+    // Retain the authorization, but require a new explicit plan selection.
+    if (preferences.plan && !(plans as readonly string[]).includes(preferences.plan)) preferences.plan = '';
+    return { version: 1, flow_id: data.flow_id, expires_at: data.expires_at, method: data.method, goal: data.goal, setup_kind: data.setup_kind === 'official' ? 'official' : 'full', vendor_id: typeof data.vendor_id === 'string' ? data.vendor_id : '', protocol_version_id: typeof data.protocol_version_id === 'string' ? data.protocol_version_id : '', client_request_key: typeof data.client_request_key === 'string' ? data.client_request_key : '', preferences };
   } catch { return null; }
 }

@@ -14,7 +14,10 @@ The authenticated supplier portal documentation was checked on 2026-12-10:
 `POST /supplier-account/api/openapi/agy/accounts`.
 
 Required parameters are `plan`, `account`, `auth_json`, `register_location`,
-`plan_start_time` and `plan_end_time`. Plans are `agy/pro` and `agy/ultra`.
+`plan_start_time` and `plan_end_time`. New submissions accept `agy/pro`,
+`agy/ultra-5x` and `agy/ultra-20x`, matching the current supplier portal options.
+The former `agy/ultra` value is not accepted for new submissions. Historical
+submission and account records retain their original plan; no migration is applied.
 Registration location uses AGY's separate country list. Dates use `YYYY-MM-DD`,
 and the end must be after the start. Optional fields are `proxy_url` and `remark`.
 The account must match `auth_json.id_token_email`. No Claude password,

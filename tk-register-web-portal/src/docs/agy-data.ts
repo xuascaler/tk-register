@@ -11,7 +11,7 @@ export const agySubmitEndpoint = {
 } as const;
 
 export const agySubmissionFields: FieldDefinition[] = [
-  { name: 'plan', type: 'string', required: true, description: 'agy/pro or agy/ultra. The vendor must authorize the selected AGY plan.' },
+  { name: 'plan', type: 'string', required: true, description: 'agy/pro, agy/ultra-5x, or agy/ultra-20x. The vendor must authorize the selected AGY plan. Legacy agy/ultra is not accepted for new submissions.' },
   { name: 'account', type: 'string', required: true, description: 'The Google account email, at most 254 UTF-8 bytes. TK trims and lowercases it; it must match auth_json.id_token_email after normalization. This is not the TK login email.' },
   { name: 'auth_json', type: 'object | string', required: true, description: 'The complete AGY authentication object, or a string containing its JSON. Maximum 1 MiB. The required fields are listed below; additional authentication fields are preserved.' },
   { name: 'register_location', type: 'string', required: true, description: 'Supported country code: US, VN, SG, GB, MY, DE, ID, HK, ZA, PH, CA, KR, FR, JP, TW, PT, AU, IT, NL, BR, NZ, PK, IN, ES, DK, NP, IL, EG, FI, AE, PE, KH, KE, GE, TH, MX, LT, IE, or NG.' },
@@ -37,7 +37,7 @@ export const agySubmissionResponseFields: FieldDefinition[] = [
   { name: 'success', type: 'boolean', description: 'True for the HTTP 200 result envelope, including failed or unknown submissions. It does not mean the vendor accepted the account.' },
   { name: 'data.submission.id', type: 'string', description: 'The local TK submission ID, also returned in X-Submission-ID. It is not the Return ID or platform account ID.' },
   { name: 'data.submission.account', type: 'string', description: 'The normalized Google account email saved for this submission.' },
-  { name: 'data.submission.plan', type: 'string', description: 'The AGY plan saved for this submission: agy/pro or agy/ultra.' },
+  { name: 'data.submission.plan', type: 'string', description: 'The AGY plan saved for this submission. New submissions use agy/pro, agy/ultra-5x, or agy/ultra-20x; historical records retain their original plan, including agy/ultra.' },
   { name: 'data.submission.status', type: 'string', description: 'accepted: the vendor accepted the submission; failed: the attempt failed; unknown: the result is unconfirmed. Saved history can also contain running. Acceptance does not confirm an active account.' },
   { name: 'data.submission.remote_id', type: 'string | null', description: 'The upstream Return ID after acceptance, encoded as a string. It is separate from the platform account ID obtained during account synchronization; null when not confirmed.' },
   { name: 'data.submission.remote_alias', type: 'string | null', description: 'The returned alias with supplier branding masked, for example agy-xxxx-20261210001. The original suffix is preserved; null when not confirmed.' },

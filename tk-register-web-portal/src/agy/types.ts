@@ -9,7 +9,7 @@ export type AgyFlow = {
   account_email?: string;
   proxy_check?: AgyProxyCheck;
 };
-export type AgyPlan = 'agy/pro' | 'agy/ultra';
+export type AgyPlan = 'agy/pro' | 'agy/ultra-5x' | 'agy/ultra-20x';
 export type AgyRTPlanSelection = 'auto' | AgyPlan;
 export type AgyRTImportRequest = { vendor_id: string; refresh_token: string; proxy_url?: string; plan?: AgyRTPlanSelection };
 export type AgyRTFlow = AgyFlow & { status: 'ready'; account_email: string; plan: AgyPlan };

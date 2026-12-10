@@ -26,7 +26,7 @@ func TestImportRefreshTokenWithPlanAutoDefaultsAndDetects(t *testing.T) {
 				}
 			})
 			got, err := c.ImportRefreshTokenWithPlan(context.Background(), "test-refresh", selection)
-			if err != nil || calls != 3 || got.Plan != "agy/ultra" || got.Email != "person@example.com" {
+			if err != nil || calls != 3 || got.Plan != "agy/ultra-20x" || got.Email != "person@example.com" {
 				t.Fatalf("automatic selection did not detect the plan: calls=%d err=%v", calls, err)
 			}
 		})
@@ -34,7 +34,7 @@ func TestImportRefreshTokenWithPlanAutoDefaultsAndDetects(t *testing.T) {
 }
 
 func TestImportRefreshTokenWithManualPlanSkipsDetection(t *testing.T) {
-	for _, selection := range []string{"agy/pro", "agy/ultra"} {
+	for _, selection := range []string{"agy/pro", "agy/ultra-5x", "agy/ultra-20x"} {
 		t.Run(selection, func(t *testing.T) {
 			calls := 0
 			c := testClient(func(r *http.Request) (*http.Response, error) {
@@ -71,10 +71,10 @@ func TestImportRefreshTokenWithPlanRejectsUnsupportedSelectionBeforeNetwork(t *t
 		t.Fatal("invalid selection reached Google")
 		return nil, errors.New("unreachable")
 	})
-	for _, selection := range []string{"Auto", " auto ", "pro", "agy/free", "agy/pro\nagy/ultra", "unknown"} {
+	for _, selection := range []string{"Auto", " auto ", "pro", "agy/free", "agy/ultra", "agy/pro\nagy/ultra", "unknown"} {
 		got, err := c.ImportRefreshTokenWithPlan(context.Background(), "test-refresh", selection)
 		var safe *Error
-		if !errors.As(err, &safe) || safe.Code != "INVALID_PLAN_SELECTION" || got.AuthJSON != nil || err.Error() != "Choose Auto, Pro, or Ultra." {
+		if !errors.As(err, &safe) || safe.Code != "INVALID_PLAN_SELECTION" || got.AuthJSON != nil || err.Error() != "Choose Auto, Pro, Ultra 5x, or Ultra 20x." {
 			t.Fatal("invalid selection was not rejected safely")
 		}
 	}
@@ -91,7 +91,7 @@ func TestImportRefreshTokenWithManualPlanStillRequiresCredentials(t *testing.T) 
 				}
 				return reply(403, `{"error":"private-credentials"}`), nil
 			})
-			got, err := c.ImportRefreshTokenWithPlan(context.Background(), "test-refresh", "agy/ultra")
+			got, err := c.ImportRefreshTokenWithPlan(context.Background(), "test-refresh", "agy/ultra-20x")
 			var safe *Error
 			if !errors.As(err, &safe) || safe.Stage != failedStage || got.AuthJSON != nil || got.Plan != "" {
 				t.Fatal("manual selection bypassed credential or identity validation")
@@ -108,7 +108,7 @@ func TestImportRefreshTokenWithManualPlanStillRequiresCredentials(t *testing.T) 
 }
 
 func TestImportRefreshTokenWithManualPlanDoesNotRetryUncertainRefresh(t *testing.T) {
-	for _, selection := range []string{"agy/pro", "agy/ultra"} {
+	for _, selection := range []string{"agy/pro", "agy/ultra-5x", "agy/ultra-20x"} {
 		calls := 0
 		c := testClient(func(*http.Request) (*http.Response, error) {
 			calls++

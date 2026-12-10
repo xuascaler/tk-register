@@ -238,6 +238,55 @@ func TestAccountIdentityMatchingAndInterval(t *testing.T) {
 	}
 }
 
+func TestAccountCollectionPlanRenameRetainsHistory(t *testing.T) {
+	a, _, _ := fixture(t)
+	admin, _, _ := vendorSession(t, a, "admin@example.com", "admin")
+	owner, _, _ := vendorSession(t, a, "owner@example.com", "member")
+	vendor := configuredVendor(t, a, admin.ID)
+	submission := seedAdminSubmission(t, a, owner.ID, vendor, "account@example.com", "accepted", time.Now().UTC().Add(-time.Hour))
+	configureSync(t, a, admin.ID, true)
+	target := syncTarget(t, a, owner.ID)
+	active, currency, platform := "active", "CNY", "201"
+	beforeCost, afterCost := 5.0, 12.5
+	ctx := context.Background()
+	if err := a.store.RecordAccountSnapshot(ctx, target.ID, target.IdentityKey, core.AccountSnapshotValues{
+		SupplierRecordID:  *target.RemoteID,
+		PlatformAccountID: &platform, AccountStatus: &active, CostTotal: &beforeCost, Currency: &currency,
+	}, time.Now().UTC().Add(-5*time.Minute), "UTC"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &mockAccountCollector{records: []supplier.Account{{
+		ID: *target.RemoteID, PlatformAccountID: platform, Account: target.Account, Plan: "claude/cc-ultra",
+		Status: &active, CostTotal: &afterCost, Currency: &currency,
+	}}}
+	a.accountCollector = fake
+	makeScheduleDue(t, a)
+	if err := a.collectAccounts(ctx, 0, 0, true); err != nil {
+		t.Fatal(err)
+	}
+	current := syncTarget(t, a, owner.ID)
+	if fake.collectCalls != 1 || current.LastError != "" || current.LastSuccessAt == nil {
+		t.Fatalf("renamed plan did not synchronize: calls=%d account=%+v", fake.collectCalls, current)
+	}
+	if current.Plan != target.Plan || current.IdentityKey != target.IdentityKey || current.CurrentSubmissionID == nil || *current.CurrentSubmissionID != submission.ID {
+		t.Fatal("plan rename changed the local plan, identity, or submission binding")
+	}
+	var snapshots []core.AccountSnapshot
+	if err := a.store.DB.Where("account_id = ?", target.ID).Order("collected_at ASC").Find(&snapshots).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshots) != 2 || snapshots[0].CostTotal == nil || *snapshots[0].CostTotal != beforeCost || snapshots[1].CostTotal == nil || *snapshots[1].CostTotal != afterCost || snapshots[0].IdentityKey != target.IdentityKey || snapshots[1].IdentityKey != target.IdentityKey {
+		t.Fatalf("rename must append a snapshot to the existing history: %+v", snapshots)
+	}
+	var savedSubmission core.Submission
+	if err := a.store.DB.First(&savedSubmission, submission.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if savedSubmission.Plan != submission.Plan {
+		t.Fatal("sync rewrote the historical submission plan")
+	}
+}
+
 func TestAccountCollectionInvalidMetricDoesNotAbortOtherAccounts(t *testing.T) {
 	a, _, _ := fixture(t)
 	admin, _, _ := vendorSession(t, a, "admin@example.com", "admin")

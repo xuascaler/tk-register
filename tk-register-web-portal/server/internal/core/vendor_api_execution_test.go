@@ -45,7 +45,7 @@ func apiExecutionFixtureWithStore(t *testing.T, store *Store) (*VendorService, U
 		t.Fatal(err)
 	}
 	params := map[string]any{
-		"plan": "claude/cc-Team Premium", "account": "test-account@example.com", "password": "fixture-password", "register_location": "MY",
+		"plan": "claude/cc-team-premium", "account": "test-account@example.com", "password": "fixture-password", "register_location": "MY",
 		"register_time": "2026-10-01", "plan_start_time": "2026-10-01", "plan_end_time": "2026-11-01",
 		"auth_json": map[string]any{"id_token": "", "access_token": "fixture-access", "refresh_token": "fixture-refresh", "last_refresh": "2026-10-01T00:00:00Z", "email": "test-account@example.com", "account_uuid": "fixture-uuid", "organization_uuid": "fixture-org", "organization_name": "test", "claude_device_ids": []any{"fixture-device"}, "type": "claude", "expired": "2026-11-01T00:00:00Z", "proxy_url": "http://user:pwd@proxy.example:80", "verification_status": "verified"},
 	}
@@ -58,7 +58,7 @@ func apiRemoteResponse(status int, body string) *http.Response {
 
 func TestCreateAPIRejectsIncorrectProCasingBeforeSending(t *testing.T) {
 	service, user, tokenID, params := apiExecutionFixture(t)
-	params["plan"] = "claude/cc-pro"
+	params["plan"] = "claude/cc-Pro"
 	service.Transport = storageTransport(func(*http.Request) (*http.Response, error) {
 		t.Fatal("unsupported plan reached the supplier")
 		return nil, nil
@@ -97,7 +97,7 @@ func TestCreateAPIReturnsCompleteUpstreamResponse(t *testing.T) {
 				outboundRequestID = r.Header.Get("X-Request-ID")
 				var body map[string]any
 				raw, err := io.ReadAll(r.Body)
-				if err != nil || common.Unmarshal(raw, &body) != nil || body["account"] != params["account"] || body["register_location"] != "MY" || body["plan"] != "claude/cc-Team Premium" {
+				if err != nil || common.Unmarshal(raw, &body) != nil || body["account"] != params["account"] || body["register_location"] != "MY" || body["plan"] != "claude/cc-team-premium" {
 					t.Error("business parameters not forwarded")
 				}
 				return apiRemoteResponse(tc.status, tc.body), nil

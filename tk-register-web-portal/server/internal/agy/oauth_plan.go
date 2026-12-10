@@ -63,14 +63,17 @@ func (c *Client) loadPlan(ctx context.Context, accessToken string) (string, erro
 	switch tierID {
 	case "g1-pro-tier":
 		return "agy/pro", nil
+	case "g1-ultra-lite-tier":
+		return "agy/ultra-5x", nil
 	case "g1-ultra-tier":
-		return "agy/ultra", nil
+		return "agy/ultra-20x", nil
 	}
-	for _, family := range []string{"pro", "ultra"} {
-		prefix, suffix := "g1-"+family+"-", "-tier"
-		if strings.HasPrefix(tierID, prefix) && strings.HasSuffix(tierID, suffix) && len(tierID) > len(prefix)+len(suffix) {
-			return "agy/" + family, nil
-		}
+	// Pro variants still share one supplier plan. Ultra variants do not: only
+	// the known tier IDs above identify 5x or 20x. Never guess an unknown Ultra
+	// variant from its family or its display name (both tiers use the same name).
+	prefix, suffix := "g1-pro-", "-tier"
+	if strings.HasPrefix(tierID, prefix) && strings.HasSuffix(tierID, suffix) && len(tierID) > len(prefix)+len(suffix) {
+		return "agy/pro", nil
 	}
 	return "", failure("plan", "PLAN_UNSUPPORTED", http.StatusOK)
 }

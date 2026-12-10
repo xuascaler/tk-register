@@ -108,7 +108,7 @@ try {
       await expect(page.locator('.authorize-page-tabs [role=tab]')).toHaveCount(3);
       await expect(page.locator('#rt-submit-tab')).toHaveText('Import RT');
       const authorize = page.locator('#authorize-submit-panel');
-      await choose('agy-authorize-plan', 'pro'); await choose('agy-authorize-register_location', 'Japan');
+      await choose('agy-authorize-plan', 'Pro'); await choose('agy-authorize-register_location', 'Japan');
       await page.locator('#agy-authorize-account').fill('entered@example.test');
       await page.locator('#agy-authorize-plan_start_time').fill('2026-12-10');
       await page.locator('#agy-authorize-plan_end_time').fill('2027-01-10');
@@ -142,7 +142,7 @@ try {
         await expectFits();
         await page.screenshot({ path: resolve(output, `member-${width}-zh-authorize.png`), fullPage: true });
       }, async () => {
-        await expect(page.locator('#agy-authorize-plan')).toHaveText('pro');
+        await expect(page.locator('#agy-authorize-plan')).toHaveText('Pro');
         await expect(page.locator('#agy-authorize-plan_start_time')).toHaveValue('2026-12-10');
         await expect(page.locator('#agy-authorize-register_location')).toHaveText('Japan');
       });
@@ -174,11 +174,11 @@ try {
       await expect(page.locator('#submit-organization')).toHaveText('AGY');
       const upload = page.locator('#manual-submit-panel');
       await upload.getByRole('button', { name: 'Submit account', exact: true }).click();
-      await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose pro or ultra.');
+      await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose Pro, Ultra 5x, or Ultra 20x.');
       await roundTripLanguage(async () => {
-        await expect(page.locator('#agy-upload-plan-error')).toHaveText('请选择 pro 或 ultra 套餐。');
-      }, async () => { await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose pro or ultra.'); });
-      await choose('agy-upload-plan', 'ultra'); await choose('agy-upload-register_location', 'Japan');
+        await expect(page.locator('#agy-upload-plan-error')).toHaveText('请选择 Pro、Ultra 5x 或 Ultra 20x 套餐。');
+      }, async () => { await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose Pro, Ultra 5x, or Ultra 20x.'); });
+      await choose('agy-upload-plan', 'Ultra 5x'); await choose('agy-upload-register_location', 'Japan');
       await page.locator('#agy-upload-plan_start_time').fill('2026-12-10');
       await page.locator('#agy-upload-plan_end_time').fill('2027-01-10');
       await page.locator('#agy-upload-remark').fill('Independent upload draft');
@@ -191,7 +191,7 @@ try {
         await expectFits();
         await page.screenshot({ path: resolve(output, `member-${width}-zh-upload.png`), fullPage: true });
       }, async () => {
-        await expect(page.locator('#agy-upload-plan')).toHaveText('ultra');
+        await expect(page.locator('#agy-upload-plan')).toHaveText('Ultra 5x');
         await expect(page.locator('#agy-upload-register_location')).toHaveText('Japan');
         await expect(page.locator('#agy-upload-remark')).toHaveValue('Independent upload draft');
       });

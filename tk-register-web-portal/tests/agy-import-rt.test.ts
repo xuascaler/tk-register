@@ -18,20 +18,20 @@ test('RT dates use the Shanghai calendar and clamp six calendar months at month 
   for (const [now, start, end] of cases) assert.deepEqual(agyImportDates(new Date(now)), { plan_start_time: start, plan_end_time: end });
 });
 
-test('RT drafts default to Auto and accept manual plans without changing other AGY forms', () => {
+test('RT drafts default to Auto and accept manual plans while other AGY forms require a plan choice', () => {
   const fresh = emptyAgyImportDraft(new Date('2026-12-09T16:00:00Z'));
   assert.equal(fresh.plan, 'auto');
   assert.equal(fresh.register_location, 'US');
   for (const key of ['proxy_url', 'remark'] as const) assert.equal(fresh[key], '');
   assert.deepEqual(validateAgyImportDraft(fresh), {});
-  for (const plan of ['agy/pro', 'agy/ultra'] as const) assert.deepEqual(validateAgyImportDraft({ ...fresh, plan }), {});
-  for (const plan of ['', 'pro', 'AUTO', 'agy/free', null, 12]) {
+  for (const plan of ['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x'] as const) assert.deepEqual(validateAgyImportDraft({ ...fresh, plan }), {});
+  for (const plan of ['', 'pro', 'AUTO', 'agy/free', 'agy/ultra', null, 12]) {
     const invalidDraft = JSON.parse(JSON.stringify({ ...fresh, plan }));
-    assert.equal(validateAgyImportDraft(invalidDraft).plan, 'Choose Auto, Pro, or Ultra.');
+    assert.equal(validateAgyImportDraft(invalidDraft).plan, 'Choose Auto, Pro, Ultra 5x, or Ultra 20x.');
   }
   assert.deepEqual(Object.keys(validateAgyDraft({ ...emptyAgyDraft(), ...fresh }, 'authorize')), ['plan']);
   assert.deepEqual(validateAgyDraft({ ...emptyAgyDraft(), ...fresh, plan: 'agy/pro' }, 'authorize'), {});
-  assert.equal(emptyAgyDraft().plan_start_time, '', 'existing AGY authorization/upload defaults are unchanged');
+  assert.equal(emptyAgyDraft().plan, '', 'AGY authorization/upload still require a manual plan choice');
 });
 
 test('RT input accepts one token and rejects multiple tokens without truncating or joining them', () => {
@@ -49,7 +49,7 @@ test('RT settings validate account details but leave submission plan bound to th
   const invalid = validateAgyImportDraft({ ...fresh, register_location: 'UNKNOWN', plan_end_time: fresh.plan_start_time, proxy_url: 'file:///tmp/example', remark: 'x'.repeat(2001) });
   assert.deepEqual(Object.keys(invalid), ['register_location', 'plan_end_time', 'proxy_url', 'remark']);
   assert.ok(validateAgyImportDraft({ ...fresh, plan_start_time: '2026-02-30' }).plan_start_time);
-  const tampered = { ...fresh, plan: 'agy/ultra' as const, auth_json: 'not-a-client-credential', proxy_url: ' socks5://proxy.example:1080 ', remark: ' note ' };
+  const tampered = { ...fresh, plan: 'agy/ultra-20x' as const, auth_json: 'not-a-client-credential', proxy_url: ' socks5://proxy.example:1080 ', remark: ' note ' };
   assert.deepEqual(agyImportParameters(tampered, ' verified@example.test '), { account: 'verified@example.test', register_location: 'US', plan_start_time: '2026-12-10', plan_end_time: '2027-06-10', proxy_url: 'socks5://proxy.example:1080', remark: 'note' });
   assert.equal('proxy_url' in agyImportParameters(fresh, 'verified@example.test'), false);
 });
@@ -68,16 +68,18 @@ test('RT API sends one token and proxy to verification and returns only safe flo
     const flow = await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', proxy_url: 'http://test-proxy.example:8080' }, signal);
     assert.deepEqual(flow, { flow_id: 'rt-flow', status: 'ready', account_email: email, plan: 'agy/pro', expires_at: '2099-01-01T00:00:00Z' });
     assert.deepEqual([...calls], [{ url: '/tk-register/api/agy/credential-flows/import-rt', body: { vendor_id: '1', refresh_token: 'test-refresh-token', proxy_url: 'http://test-proxy.example:8080' } }]);
-    await assert.rejects(importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/ultra' }, signal), /does not match your selection/);
+    await assert.rejects(importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/ultra-5x' }, signal), /does not match your selection/);
     assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/pro' }, signal)).plan, 'agy/pro');
-    plan = 'agy/ultra';
-    assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token' }, signal)).plan, 'agy/ultra');
-    assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'auto' }, signal)).plan, 'agy/ultra');
-    assert.equal(calls.at(-1)?.body.plan, 'auto');
-    assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/ultra' }, signal)).plan, 'agy/ultra');
-    assert.equal(calls.at(-1)?.body.plan, 'agy/ultra');
-    await assert.rejects(importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/pro' }, signal), /does not match your selection/);
-    for (plan of [undefined, null, '', 'pro', 'agy/free', 'agy/Pro', {}, 42]) {
+    for (const selected of ['agy/ultra-5x', 'agy/ultra-20x'] as const) {
+      plan = selected;
+      assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token' }, signal)).plan, selected);
+      assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'auto' }, signal)).plan, selected);
+      assert.equal(calls.at(-1)?.body.plan, 'auto');
+      assert.equal((await importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: selected }, signal)).plan, selected);
+      assert.equal(calls.at(-1)?.body.plan, selected);
+      await assert.rejects(importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token', plan: 'agy/pro' }, signal), /does not match your selection/);
+    }
+    for (plan of [undefined, null, '', 'pro', 'agy/free', 'agy/ultra', 'agy/Pro', {}, 42]) {
       await assert.rejects(importAgyRefreshToken({ vendor_id: '1', refresh_token: 'test-refresh-token' }, signal), /supported AGY plan could not be detected/);
     }
     plan = 'agy/pro'; email = 'not-an-email';

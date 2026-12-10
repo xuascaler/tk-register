@@ -164,6 +164,8 @@ try {
   };
   const fillAccount = async (name) => {
     await manual.getByLabel("Account", { exact: true }).fill(name);
+    await manual.getByRole('combobox', { name: 'Plan', exact: true }).click();
+    await page.getByRole('option', { name: 'claude/cc-pro', exact: true }).click();
     await manual
       .getByLabel("Account password", { exact: true })
       .fill("fixture-account-password");

@@ -62,6 +62,101 @@ func TestSupplierAccountIndexPreservesMatchingRules(t *testing.T) {
 	}
 }
 
+func TestSupplierAccountIndexMatchesClaudePlanRenameByStableIdentity(t *testing.T) {
+	str := func(value string) *string { return &value }
+	const oldPlan = "claude/cc-max-20x"
+	current := supplier.Account{ID: "101", PlatformAccountID: "201", Account: "account@example.com", Plan: "claude/cc-ultra"}
+	old := current
+	old.Plan = oldPlan
+	other := supplier.Account{ID: "102", PlatformAccountID: "202", Account: current.Account, Plan: oldPlan}
+	duplicatePlatform := other
+	duplicatePlatform.PlatformAccountID = current.PlatformAccountID
+	duplicateRecord := other
+	duplicateRecord.ID = current.ID
+	collidingRemote := other
+	collidingRemote.PlatformAccountID = current.ID
+	agy := current
+	agy.Plan = "agy/pro"
+	target := core.SyncedAccount{Account: " ACCOUNT@EXAMPLE.COM ", Plan: oldPlan, IdentityKey: "historical-identity"}
+	withIDs := func(platform, remote, record string) core.SyncedAccount {
+		value := target
+		if platform != "" {
+			value.PlatformAccountID = str(platform)
+		}
+		if remote != "" {
+			value.RemoteID = str(remote)
+		}
+		if record != "" {
+			value.SupplierRecordID = str(record)
+		}
+		return value
+	}
+	tests := []struct {
+		name    string
+		records []supplier.Account
+		target  core.SyncedAccount
+		want    int
+		wantErr string
+	}{
+		{"platform ID survives rename", []supplier.Account{current}, withIDs("201", "", ""), 0, ""},
+		{"remote record ID survives rename", []supplier.Account{current}, withIDs("", "101", ""), 0, ""},
+		{"legacy remote platform ID survives rename", []supplier.Account{current}, withIDs("", "201", ""), 0, ""},
+		{"confirmed supplier ID survives rename", []supplier.Account{current}, withIDs("", "", "101"), 0, ""},
+		{"all bound IDs agree", []supplier.Account{current}, withIDs("201", "101", "101"), 0, ""},
+		{"platform remains preferred over legacy remote ID", []supplier.Account{other, current}, withIDs("201", "102", "101"), 1, ""},
+		{"same plan row cannot override bound renamed row", []supplier.Account{other, current}, withIDs("201", "", "101"), 1, ""},
+		{"no stable ID requires exact plan", []supplier.Account{current}, target, -1, "not found"},
+		{"unbound exact plan still matches", []supplier.Account{current, old}, target, 1, ""},
+		{"platform mismatch cannot fall back after rename", []supplier.Account{current}, withIDs("missing", "101", "101"), -1, "platform account ID"},
+		{"remote mismatch cannot fall back to supplier ID", []supplier.Account{current}, withIDs("", "missing", "101"), -1, "account ID no longer matches"},
+		{"platform match cannot override changed supplier ID", []supplier.Account{current}, withIDs("201", "", "102"), -1, "supplier record ID"},
+		{"remote match cannot override changed supplier ID", []supplier.Account{current}, withIDs("", "201", "102"), -1, "supplier record ID"},
+		{"supplier ID mismatch is rejected", []supplier.Account{current}, withIDs("", "", "missing"), -1, "supplier record ID"},
+		{"duplicate platform IDs across plans stay ambiguous", []supplier.Account{current, duplicatePlatform}, withIDs("201", "", "101"), -1, "platform account ID"},
+		{"duplicate remote IDs across plans stay ambiguous", []supplier.Account{current, duplicateRecord}, withIDs("", "101", "101"), -1, "account ID no longer matches"},
+		{"legacy remote ID collision across plans stays ambiguous", []supplier.Account{current, collidingRemote}, withIDs("", "101", "101"), -1, "account ID no longer matches"},
+		{"duplicate supplier IDs across plans stay ambiguous", []supplier.Account{current, duplicateRecord}, withIDs("", "", "101"), -1, "supplier record ID"},
+		{"platform ID cannot resolve duplicate confirmed supplier IDs", []supplier.Account{current, duplicateRecord}, withIDs("201", "", "101"), -1, "supplier record ID"},
+		{"AGY ID cannot match Claude", []supplier.Account{agy}, withIDs("201", "101", "101"), -1, "not found"},
+		{"AGY row does not create Claude ambiguity", []supplier.Account{agy, current}, withIDs("201", "101", "101"), 1, ""},
+		{"supplier ID consistency also applies without rename", []supplier.Account{old}, withIDs("201", "", "102"), -1, "supplier record ID"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := newSupplierAccountIndex(tc.records).match(tc.target)
+			if tc.wantErr != "" {
+				if got != nil || err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("got %v, %v; want error containing %q", got, err, tc.wantErr)
+				}
+			} else if err != nil || got != &tc.records[tc.want] {
+				t.Fatalf("got %p, %v; want original record %p", got, err, &tc.records[tc.want])
+			}
+			if tc.target.Plan != oldPlan || tc.target.IdentityKey != target.IdentityKey {
+				t.Fatal("matching changed the historical local plan or identity")
+			}
+		})
+	}
+	// Matching is based on identity, not an inferred Max 20x -> Ultra mapping.
+	for _, plan := range []string{"claude/cc-enterprise", "claude/cc-max", "claude/cc-pro", "claude/cc-team-premium", "claude/cc-team-standard", "claude/cc-ultra"} {
+		t.Run(plan, func(t *testing.T) {
+			record := current
+			record.Plan = plan
+			if got, err := matchSupplierAccount(withIDs("201", "", "101"), []supplier.Account{record}); err != nil || got == nil || got.Plan != plan {
+				t.Fatalf("stable identity failed for %s: %v, %v", plan, got, err)
+			}
+		})
+	}
+	for _, plan := range []string{"CLAUDE/cc-max-20x", "agy/ultra", "other/plan"} {
+		t.Run("do not broaden "+plan, func(t *testing.T) {
+			otherTarget := withIDs("201", "101", "101")
+			otherTarget.Plan = plan
+			if got, err := matchSupplierAccount(otherTarget, []supplier.Account{current}); got != nil || err == nil {
+				t.Fatalf("non-Claude exact plan matching changed: %v, %v", got, err)
+			}
+		})
+	}
+}
+
 func TestSupplierAccountIndexKeepsEqualFoldSemantics(t *testing.T) {
 	// In addition to ordinary casing, preserve simple-fold cycles that lowercase
 	// normalization would split. Sharp s must not expand to two ASCII letters.

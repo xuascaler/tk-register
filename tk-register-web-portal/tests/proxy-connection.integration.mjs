@@ -71,6 +71,10 @@ try {
   const progress = panel.locator('[aria-current="step"]');
   const generate = panel.getByRole('button', { name: 'Generate authorization link', exact: true });
   await expect(generate).toBeEnabled();
+  await panel.locator('.authorize-settings > summary').click();
+  await panel.getByRole('combobox', { name: 'Plan', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Pro', exact: true }).click();
+  await panel.locator('.authorize-settings > summary').click();
 
   // Local validation must not start an API call or an authorization.
   await test.click(); await expect(status).toContainText('Enter the account proxy.');

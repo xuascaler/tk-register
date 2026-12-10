@@ -33,7 +33,7 @@ func vendorSession(t *testing.T, a *app, email, role string) (*core.User, *http.
 }
 func submissionParameters() map[string]any {
 	return map[string]any{
-		"plan": "claude/cc-max-20x", "account": "supplier-account@example.com", "password": "private-account-password",
+		"plan": "claude/cc-max", "account": "supplier-account@example.com", "password": "private-account-password",
 		"auth_json":         map[string]any{"id_token": "", "access_token": "private-access-token", "refresh_token": "private-refresh-token", "last_refresh": "2026-10-20T10:00:00Z", "email": "supplier-account@example.com", "account_uuid": "private-account-uuid", "organization_uuid": "private-organization-uuid", "organization_name": "organization", "claude_device_ids": []any{"private-device-id"}, "type": "claude", "expired": "2026-11-20T10:00:00Z", "proxy_url": "http://private-user:private-password@proxy.example:8080", "verification_status": "verified"},
 		"register_location": "US", "register_time": "2026-10-01", "plan_start_time": "2026-10-01", "plan_end_time": "2026-11-01", "payment_method": "third_party_payment", "register_device": "Windows", "balance": float64(0), "warranty_period": "7", "tags": []any{"慢蒸"}, "remark": "test record"}
 }

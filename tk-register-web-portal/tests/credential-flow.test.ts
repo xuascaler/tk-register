@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { authEditorValue, automaticDraft, completionPatch, emailDiffers, flowMetadata, importAccountOptions, parseImportDocument, proxyTestFailure, readFlowMetadata, readProxyCheck, submissionPassword, validateProxy } from '../src/submissions/credential-flow.ts';
 import { APIError } from '../src/api.ts';
+import { plans } from '../src/submissions/validation.ts';
 
 const auth = { id_token: '', access_token: 'fixture-access', refresh_token: 'fixture-refresh', last_refresh: '2026-11-18T00:00:00Z', email: 'authorized@example.com', account_uuid: 'account-id', organization_uuid: 'org-id', organization_name: 'Fixture org', claude_device_ids: ['device-id'], type: 'claude', expired: '2027-11-18T00:00:00Z', proxy_url: 'https://proxy.example:443', verification_status: 'verified' };
 
@@ -30,7 +31,7 @@ test('automatic defaults use Shanghai calendar dates and clamp the previous mont
   assert.equal(draft.plan_start_time, '2026-03-31');
   assert.equal(draft.plan_end_time, '2026-04-30');
   assert.equal(draft.recharge_time, '2026-03-31');
-  assert.deepEqual([draft.plan, draft.register_location, draft.payment_method, draft.register_device, draft.balance, draft.tags, draft.password], ['claude/cc-max-20x', 'US', 'physical_credit_card', 'Windows', '100', '速刷', '']);
+  assert.deepEqual([draft.plan, draft.register_location, draft.payment_method, draft.register_device, draft.balance, draft.tags, draft.password], ['', 'US', 'physical_credit_card', 'Windows', '100', '速刷', '']);
   assert.equal(automaticDraft(new Date('2024-03-31T00:00:00Z')).register_time, '2024-02-29');
   assert.equal(automaticDraft(new Date('2027-01-31T00:00:00Z')).register_time, '2026-12-31');
 });
@@ -115,4 +116,12 @@ test('recoverable metadata excludes all credentials, proxy, declared email, pass
   assert.deepEqual(restored, metadata);
   assert.equal(readFlowMetadata(JSON.stringify(metadata), Date.parse('2028-01-01T00:00:00Z')), null);
   assert.equal(readFlowMetadata('not JSON'), null);
+});
+
+test('restoring a legacy plan retains authorization and settings but requires a current plan selection', () => {
+  const metadata = flowMetadata({ flow_id: 'flow-1', expires_at: '2027-11-18T00:00:00Z' }, { method: 'oauth', goal: 'submit', setup_kind: 'full', vendor_id: '1', protocol_version_id: '2', client_request_key: 'request-key' }, automaticDraft());
+  for (const plan of ['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Pro', 'claude/cc-Team Premium', 'claude/cc-Team Standard', ...plans]) {
+    const restored = readFlowMetadata(JSON.stringify({ ...metadata, preferences: { ...metadata.preferences, plan } }), Date.parse('2026-11-18T00:00:00Z'));
+    assert.deepEqual(restored, { ...metadata, preferences: { ...metadata.preferences, plan: plans.includes(plan as (typeof plans)[number]) ? plan : '' } });
+  }
 });

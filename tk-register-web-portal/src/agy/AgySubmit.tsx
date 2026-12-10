@@ -26,6 +26,7 @@ const submissionError = (cause: unknown) => cause instanceof AuthFieldError ? ca
 export default function AgySubmit({ mode, onDirty, onBusy, onCreated, onHistory }: Props) {
   const language = useLanguage();
   const [draft, setDraft] = useState<AgyDraft>(emptyAgyDraft);
+  const initialDraft = useRef(draft);
   const [vendors, setVendors] = useState<AgyVendor[] | null>(null);
   const [vendorID, setVendorID] = useState('');
   const [metadataError, setMetadataError] = useState<DisplayError>('');
@@ -52,7 +53,7 @@ export default function AgySubmit({ mode, onDirty, onBusy, onCreated, onHistory 
   const ready = Boolean(vendor?.enabled && vendor.configured);
   const terminal = stage === 'accepted' || stage === 'pending';
   const locked = Boolean(busy) || terminal;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(emptyAgyDraft()) || Boolean(flow) || Boolean(busy);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(initialDraft.current) || Boolean(flow) || Boolean(busy);
   useEffect(() => { alive.current = true; return () => { alive.current = false; fileRevision.current++; }; }, []);
   useEffect(() => { onDirty(dirty && stage !== 'accepted'); return () => onDirty(false); }, [dirty, stage, onDirty]);
   useEffect(() => { onBusy(Boolean(busy)); return () => onBusy(false); }, [busy, onBusy]);

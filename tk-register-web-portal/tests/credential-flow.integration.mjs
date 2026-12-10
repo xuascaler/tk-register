@@ -8,6 +8,7 @@ const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--host
 let browser;
 const auth = { id_token: '', access_token: 'fixture-access-secret', refresh_token: 'fixture-refresh-secret', last_refresh: '2026-11-18T00:00:00Z', email: 'authorized@example.com', account_uuid: 'account-id', organization_uuid: 'org-id', organization_name: 'Fixture org', claude_device_ids: ['device-id'], type: 'claude', expired: '2027-11-18T00:00:00Z', proxy_url: 'http://proxy-user:proxy-secret@proxy.example:8080', verification_status: 'verified', disabled: false };
 const vendor = { id: '1', code: 'fixture', name: 'TK Register 0', enabled: true, configured: true, timezone: 'Asia/Shanghai', protocols: [{ id: '2', version_id: '3', code: 'push', name: 'Push', operation: 'push', version: 1 }] };
+const currentPlans = [['claude/cc-enterprise', 'Enterprise'], ['claude/cc-max', 'Max'], ['claude/cc-pro', 'Pro'], ['claude/cc-team-premium', 'Team Premium'], ['claude/cc-team-standard', 'Team Standard'], ['claude/cc-ultra', 'Ultra']];
 try {
   await new Promise((resolve, reject) => {
     server.stdout.on('data', chunk => { if (String(chunk).includes('Local:')) resolve(); });
@@ -65,6 +66,11 @@ try {
     await page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
     const panel = page.locator('#authorize-submit-panel');
     await expect(panel.getByRole('button', { name: 'Generate authorization link', exact: true })).toBeEnabled();
+    await panel.locator('.authorize-settings > summary').click();
+    await expect(panel.getByRole('combobox', { name: 'Plan', exact: true })).toContainText('Select an option');
+    await panel.getByRole('combobox', { name: 'Plan', exact: true }).click();
+    await page.getByRole('option', { name: 'Claude Pro', exact: true }).click();
+    await panel.locator('.authorize-settings > summary').click();
     const count = path => calls.filter(call => call.path === `/credential-flows/${path}`).length;
     const finish = async () => { assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); await context.close(); };
     return { page, panel, context, calls, count, finish };
@@ -87,19 +93,20 @@ try {
 
   if (process.env.TK_CREDENTIAL_SCENARIO !== 'proxy-restart') {
   // Both submission forms expose all upstream plans; authorization forwards the
-  // selected Pro or Team Standard value without changing its spelling.
-  for (const [plan, label] of [['claude/cc-Pro', 'Pro'], ['claude/cc-Team Standard', 'Team Standard']]) {
+  // selected value without changing its spelling.
+  for (const [plan, label] of currentPlans) {
     const f = await fixture();
     await f.page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
     const manual = f.page.locator('#manual-submit-panel');
+    await expect(manual.getByRole('combobox', { name: 'Plan', exact: true })).toContainText('Select an option');
     await manual.getByRole('combobox', { name: 'Plan', exact: true }).click();
-    await expect(f.page.getByRole('option')).toHaveText(['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Pro', 'claude/cc-Team Premium', 'claude/cc-Team Standard']);
+    await expect(f.page.getByRole('option')).toHaveText(currentPlans.map(([value]) => value));
     await f.page.getByRole('option', { name: plan, exact: true }).click();
     await expect(manual.getByRole('combobox', { name: 'Plan', exact: true })).toContainText(plan);
     await f.page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
     await f.panel.locator('.authorize-settings > summary').click();
     await f.panel.getByRole('combobox', { name: 'Plan', exact: true }).click();
-    await expect(f.page.getByRole('option')).toHaveText(['Claude Max 20x', 'Claude Max 5x', 'Claude Pro', 'Claude Team Premium', 'Claude Team Standard']);
+    await expect(f.page.getByRole('option')).toHaveText(currentPlans.map(([, name]) => `Claude ${name}`));
     await f.page.getByRole('option', { name: `Claude ${label}`, exact: true }).click();
     await expect(f.panel.locator('.authorize-default-summary')).toContainText(`${label} ·`);
     await generate(f);
@@ -107,6 +114,36 @@ try {
     await expect(f.panel.getByRole('heading', { name: 'Account submitted', exact: true })).toBeVisible();
     assert.equal(f.count('submit'), 1);
     assert.equal(f.calls.find(call => call.path === '/credential-flows/submit').body.parameters.plan, plan);
+    await f.finish();
+  }
+  // An authorization created before the plan change can continue after an
+  // explicit choice, using the current protocol instead of its retired version.
+  {
+    const f = await fixture();
+    await generate(f);
+    await expect.poll(() => f.page.evaluate(() => sessionStorage.getItem('tk-register:credential-flow:1'))).not.toBeNull();
+    await f.page.evaluate(() => {
+      const key = 'tk-register:credential-flow:1';
+      const metadata = JSON.parse(sessionStorage.getItem(key));
+      metadata.preferences.plan = 'claude/cc-max-20x';
+      metadata.protocol_version_id = 'retired-version';
+      sessionStorage.setItem(key, JSON.stringify(metadata));
+    });
+    await f.page.reload();
+    await f.page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
+    await expect(f.panel.getByLabel('Authorization code or callback URL', { exact: true })).toBeVisible();
+    await f.panel.locator('.authorize-settings > summary').click();
+    await expect(f.panel.getByRole('combobox', { name: 'Plan', exact: true })).toContainText('Select an option');
+    await f.panel.getByRole('combobox', { name: 'Plan', exact: true }).click();
+    await f.page.getByRole('option', { name: 'Claude Ultra', exact: true }).click();
+    await run(f);
+    await expect(f.panel.getByRole('heading', { name: 'Account submitted', exact: true })).toBeVisible();
+    assert.equal(f.count('start'), 1);
+    assert.equal(f.count('exchange'), 1);
+    assert.equal(f.count('submit'), 1);
+    const submitted = f.calls.find(call => call.path === '/credential-flows/submit').body;
+    assert.equal(submitted.parameters.plan, 'claude/cc-ultra');
+    assert.equal(submitted.protocol_version_id, vendor.protocols[0].version_id);
     await f.finish();
   }
   }
@@ -158,7 +195,7 @@ try {
     assert.equal(f.count('exchange'), 1); assert.equal(f.count('submit'), 1);
     const submitted = f.calls.find(call => call.path === '/credential-flows/submit').body;
     assert.equal(submitted.parameters.password, password);
-    assert.equal(submitted.parameters.plan, 'claude/cc-Team Premium');
+    assert.equal(submitted.parameters.plan, 'claude/cc-team-premium');
     assert.equal(submitted.parameters.account, auth.email);
     assert.equal(submitted.parameters.payment_method, 'physical_credit_card');
     assert.deepEqual(submitted.parameters.tags, ['速刷']);
@@ -293,5 +330,5 @@ try {
     assert.equal(attempts[1].body.parameters.password, password);
     assert.equal(attempts[1].body.parameters.auth_json.proxy_url, replacement); await f.finish();
   }
-  console.log(process.env.TK_CREDENTIAL_SCENARIO === 'plans' ? 'Credential flow plan browser integration passed: both forms expose all five upstream plans; Pro and Team Standard labels, summaries and submitted values are correct.' : process.env.TK_CREDENTIAL_SCENARIO === 'proxy-restart' ? 'Credential flow focused browser integration passed: PROXY_CHANGED → new authorization, credentials cleared, settings/password retained, replacement proxy submitted.' : 'Credential flow browser integration passed: manual/tab draft retention, defaults and password, OAuth automatic submit, missing-field patch, email confirmation, ambiguous and known-result retry, server-held proxy restore, partial Setup Token export-only, upload cap/multi-account selection, secret-free storage, 1280/390/320px layout, proxy-change recovery.');
+  console.log(process.env.TK_CREDENTIAL_SCENARIO === 'plans' ? 'Credential flow plan browser integration passed: both forms expose all six upstream plans; labels, summaries and submitted values are correct; legacy drafts require selection and use the current protocol.' : process.env.TK_CREDENTIAL_SCENARIO === 'proxy-restart' ? 'Credential flow focused browser integration passed: PROXY_CHANGED → new authorization, credentials cleared, settings/password retained, replacement proxy submitted.' : 'Credential flow browser integration passed: current plan selection and legacy draft recovery, manual/tab draft retention, defaults and password, OAuth automatic submit, missing-field patch, email confirmation, ambiguous and known-result retry, server-held proxy restore, partial Setup Token export-only, upload cap/multi-account selection, secret-free storage, 1280/390/320px layout, proxy-change recovery.');
 } finally { await browser?.close(); server.kill('SIGTERM'); }

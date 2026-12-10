@@ -6,6 +6,7 @@ import {
   emptyDraft,
   MAX_AUTH_BYTES,
   parseAuthJSON,
+  plans,
   registrationLocations,
   submissionParameters,
   validateDraft,
@@ -31,6 +32,7 @@ const auth = {
 function validDraft() {
   return {
     ...emptyDraft(),
+    plan: 'claude/cc-pro',
     account: 'account@example.com',
     password: 'test-only-password',
     auth_json: JSON.stringify(auth),
@@ -45,13 +47,15 @@ test('submission accepts both object JSON and a JSON-encoded object string', () 
   assert.deepEqual(parseAuthJSON(JSON.stringify(JSON.stringify(auth))), auth);
   assert.deepEqual(validateDraft(validDraft()), {});
 });
-test('submission preserves upstream plan spelling and spacing, including Pro and both Team plans', () => {
-  for (const plan of ['claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Pro', 'claude/cc-Team Premium', 'claude/cc-Team Standard']) {
+test('new submissions require an explicit current upstream plan without guessing legacy mappings', () => {
+  assert.equal(emptyDraft().plan, '');
+  assert.deepEqual(plans, ['claude/cc-enterprise', 'claude/cc-max', 'claude/cc-pro', 'claude/cc-team-premium', 'claude/cc-team-standard', 'claude/cc-ultra']);
+  for (const plan of plans) {
     const draft = { ...validDraft(), plan };
     assert.deepEqual(validateDraft(draft), {});
     assert.equal(submissionParameters(draft).plan, plan);
   }
-  for (const plan of ['claude/cc-pro', 'claude/cc-team premium', 'claude/cc-Team-Premium', 'claude/cc-team standard', 'claude/cc-Team-Standard']) {
+  for (const plan of ['', 'claude/cc-max-20x', 'claude/cc-max-5x', 'claude/cc-Pro', 'claude/cc-Team Premium', 'claude/cc-Team Standard', 'claude/cc-team premium', 'claude/cc-Team-Premium', 'agy/pro']) {
     assert.ok(validateDraft({ ...validDraft(), plan }).plan);
   }
 });

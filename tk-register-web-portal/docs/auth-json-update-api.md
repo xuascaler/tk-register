@@ -104,6 +104,8 @@ Both browser and API updates retain the last collected account status, quota win
 
 For example, this response contains a snapshot collected five minutes before the credential update:
 
+The saved plan in a historical record is retained, including `claude/cc-max-20x` below. Updating credentials does not rename it to one of the current submission options.
+
 ```json
 {
   "success": true,

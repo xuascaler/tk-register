@@ -33,7 +33,7 @@ func TestLoadPlanRequestUsesFixedReadOnlyEndpoint(t *testing.T) {
 		return reply(200, `{"currentTier":"g1-ultra-tier"}`), nil
 	})
 	plan, err := c.loadPlan(context.Background(), "test-access")
-	if err != nil || plan != "agy/ultra" || calls != 1 {
+	if err != nil || plan != "agy/ultra-20x" || calls != 1 {
 		t.Fatal("plan lookup failed or performed an extra request")
 	}
 }
@@ -45,15 +45,18 @@ func TestLoadPlanTierSelection(t *testing.T) {
 		plan string
 	}{
 		{"paid pro object", `{"paidTier":{"id":"g1-pro-tier"}}`, "agy/pro"},
-		{"paid ultra string", `{"paidTier":"g1-ultra-tier"}`, "agy/ultra"},
+		{"paid ultra string", `{"paidTier":"g1-ultra-tier"}`, "agy/ultra-20x"},
 		{"paid overrides standard", `{"paidTier":{"id":"g1-pro-tier"},"currentTier":{"id":"standard-tier"}}`, "agy/pro"},
-		{"paid overrides lower tier", `{"paidTier":"g1-ultra-tier","currentTier":"g1-pro-tier"}`, "agy/ultra"},
+		{"paid overrides lower tier", `{"paidTier":"g1-ultra-tier","currentTier":"g1-pro-tier"}`, "agy/ultra-20x"},
 		{"current object", `{"currentTier":{"id":"g1-pro-tier"}}`, "agy/pro"},
-		{"null paid falls back", `{"paidTier":null,"currentTier":"g1-ultra-tier"}`, "agy/ultra"},
+		{"null paid falls back", `{"paidTier":null,"currentTier":"g1-ultra-tier"}`, "agy/ultra-20x"},
 		{"empty paid falls back", `{"paidTier":{"id":""},"currentTier":"g1-pro-tier"}`, "agy/pro"},
-		{"normalization", `{"paidTier":" G1-ULTRA-TIER "}`, "agy/ultra"},
+		{"normalization", `{"paidTier":" G1-ULTRA-TIER "}`, "agy/ultra-20x"},
 		{"pro family", `{"paidTier":"g1-pro-plus-tier"}`, "agy/pro"},
-		{"ultra family", `{"paidTier":"g1-ultra-lite-tier"}`, "agy/ultra"},
+		{"ultra lite", `{"paidTier":"g1-ultra-lite-tier"}`, "agy/ultra-5x"},
+		{"ultra lite object", `{"paidTier":{"id":"g1-ultra-lite-tier","name":"Google AI Ultra"}}`, "agy/ultra-5x"},
+		{"ultra 20x same name", `{"paidTier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}`, "agy/ultra-20x"},
+		{"paid lite overrides current ultra", `{"paidTier":"g1-ultra-lite-tier","currentTier":"g1-ultra-tier"}`, "agy/ultra-5x"},
 		{"other ineligible tier", `{"paidTier":"g1-pro-tier","ineligibleTiers":[{"tierId":"g1-ultra-tier","reasonCode":"private-reason"}]}`, "agy/pro"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -78,6 +81,8 @@ func TestImportRefreshTokenFailsClosedWhenPlanUnavailable(t *testing.T) {
 		{"free", `{"currentTier":"free-tier"}`, "PLAN_UNSUPPORTED"},
 		{"standard", `{"currentTier":"standard-tier"}`, "PLAN_UNSUPPORTED"},
 		{"unknown", `{"paidTier":"private-unknown-tier"}`, "PLAN_UNSUPPORTED"},
+		{"unknown ultra variant", `{"paidTier":"g1-ultra-plus-tier","currentTier":"g1-pro-tier"}`, "PLAN_UNSUPPORTED"},
+		{"ultra name alone", `{"paidTier":{"name":"Google AI Ultra"}}`, "PLAN_UNSUPPORTED"},
 		{"paid unknown cannot use current", `{"paidTier":"private-unknown-tier","currentTier":"g1-pro-tier"}`, "PLAN_UNSUPPORTED"},
 		{"paid free cannot use current", `{"paidTier":"free-tier","currentTier":"g1-ultra-tier"}`, "PLAN_UNSUPPORTED"},
 		{"ineligible only", `{"ineligibleTiers":[{"reasonMessage":"private-reason"}]}`, "PLAN_UNSUPPORTED"},

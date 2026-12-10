@@ -20,8 +20,12 @@ func TestLegacyProPlanMigrationPreservesPublishedHistoryAndCredentials(t *testin
 	testSubmissionParameterMigration(t, "plan", `{"enum":["claude/cc-max-20x","claude/cc-max-5x","claude/cc-pro"],"label":"Fixture label","opaque":9007199254740993}`, submissionPlans())
 }
 
-func TestFivePlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
+func TestLegacyTeamPlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
 	testSubmissionParameterMigration(t, "plan", `{"enum":["claude/cc-max-20x","claude/cc-max-5x","claude/cc-Team Premium"],"label":"Fixture label","opaque":9007199254740993}`, submissionPlans())
+}
+
+func TestFivePlanMigrationPreservesPublishedHistoryAndCredentials(t *testing.T) {
+	testSubmissionParameterMigration(t, "plan", `{"enum":["claude/cc-max-20x","claude/cc-max-5x","claude/cc-Pro","claude/cc-Team Premium","claude/cc-Team Standard"],"label":"Fixture label","opaque":9007199254740993}`, submissionPlans())
 }
 
 func TestSubmissionPlanMigrationPreservesCustomEnum(t *testing.T) {
@@ -91,7 +95,7 @@ func testSubmissionParameterMigration(t *testing.T, parameterName, legacyFormat 
 		t.Fatal(err)
 	}
 	remote := "10001"
-	submission := Submission{UserID: user.ID, VendorID: protocol.VendorID, ProtocolVersionID: previous.ID, ClientRequestKey: "migration-history-request", RequestHash: "fixture-hash", Account: "fixture@example.com", Plan: "claude/cc-pro", ParametersJSON: `{"register_location":"US"}`, SecretParametersCiphertext: secret, Status: "accepted", RemoteID: &remote}
+	submission := Submission{UserID: user.ID, VendorID: protocol.VendorID, ProtocolVersionID: previous.ID, ClientRequestKey: "migration-history-request", RequestHash: "fixture-hash", Account: "fixture@example.com", Plan: "claude/cc-max-20x", ParametersJSON: `{"plan":"claude/cc-max-20x","register_location":"US"}`, SecretParametersCiphertext: secret, Status: "accepted", RemoteID: &remote}
 	if err = store.DB.Create(&submission).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +168,7 @@ func testSubmissionParameterMigration(t *testing.T, parameterName, legacyFormat 
 	}
 	var savedSubmission Submission
 	var savedExecution ProtocolExecution
-	if err = store.DB.First(&savedSubmission, submission.ID).Error; err != nil || savedSubmission.Plan != "claude/cc-pro" || savedSubmission.ProtocolVersionID != previous.ID || savedSubmission.ParametersJSON != submission.ParametersJSON || savedSubmission.SecretParametersCiphertext != secret || savedSubmission.Status != "accepted" {
+	if err = store.DB.First(&savedSubmission, submission.ID).Error; err != nil || savedSubmission.Plan != "claude/cc-max-20x" || savedSubmission.ProtocolVersionID != previous.ID || savedSubmission.ParametersJSON != submission.ParametersJSON || savedSubmission.SecretParametersCiphertext != secret || savedSubmission.Status != "accepted" {
 		t.Fatal("historical submission was changed", err)
 	}
 	if err = store.DB.First(&savedExecution, execution.ID).Error; err != nil || savedExecution.ProtocolVersionID != previous.ID || savedExecution.RequestJSON != execution.RequestJSON {

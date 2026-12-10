@@ -69,11 +69,11 @@ func (e *Error) Error() string {
 	case "INVALID_REFRESH_TOKEN":
 		return "Enter a valid refresh token."
 	case "INVALID_PLAN_SELECTION":
-		return "Choose Auto, Pro, or Ultra."
+		return "Choose Auto, Pro, Ultra 5x, or Ultra 20x."
 	case "PLAN_QUERY_FAILED":
 		return "Unable to read this account's AGY plan. Check the connection and try again."
 	case "PLAN_UNSUPPORTED":
-		return "Google did not confirm a supported Pro or Ultra plan for this account."
+		return "Google could not confirm a supported AGY plan. Select Pro, Ultra 5x, or Ultra 20x manually and validate the refresh token again."
 	case "INVALID_TOKEN_RESPONSE":
 		if e.Stage == "refresh" {
 			return "Google did not return complete credentials. Import a valid refresh token or authorize the account again."

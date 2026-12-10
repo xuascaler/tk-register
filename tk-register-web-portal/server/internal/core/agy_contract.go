@@ -16,7 +16,7 @@ import (
 
 const AGYSubmitPath = "/supplier-account/api/openapi/agy/accounts"
 
-func AGYPlans() []string { return []string{"agy/pro", "agy/ultra"} }
+func AGYPlans() []string { return []string{"agy/pro", "agy/ultra-5x", "agy/ultra-20x"} }
 
 func AGYRegistrationLocations() []string {
 	return []string{"US", "VN", "SG", "GB", "MY", "DE", "ID", "HK", "ZA", "PH", "CA", "KR", "FR", "JP", "TW", "PT", "AU", "IT", "NL", "BR", "NZ", "PK", "IN", "ES", "DK", "NP", "IL", "EG", "FI", "AE", "PE", "KH", "KE", "GE", "TH", "MX", "LT", "IE", "NG"}

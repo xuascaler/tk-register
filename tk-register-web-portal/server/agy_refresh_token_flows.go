@@ -18,11 +18,17 @@ type agyRefreshTokenClient interface {
 }
 
 func validAGYRTPlan(plan string) bool {
-	return plan == "agy/pro" || plan == "agy/ultra"
+	for _, supported := range core.AGYPlans() {
+		if plan == supported {
+			return true
+		}
+	}
+	return false
 }
 
 // SelectedPlan is bound during manual verification; DetectedPlan remains the
-// automatic path and keeps previously issued automatic flows compatible.
+// automatic path. Previously issued flows remain usable only while their
+// bound plan is still supported for new submissions.
 func agyRTFlowPlan(f agyFlow) string {
 	plan := f.SelectedPlan
 	if plan == "" {
@@ -52,7 +58,7 @@ func (a *app) importAGYRefreshToken(w http.ResponseWriter, r *http.Request, user
 		selection = "auto"
 	}
 	if selection != "auto" && !validAGYRTPlan(selection) {
-		fail(w, 400, "AGY_INVALID_PLAN_SELECTION", "Choose Auto, Pro, or Ultra.")
+		fail(w, 400, "AGY_INVALID_PLAN_SELECTION", "Choose Auto, Pro, Ultra 5x, or Ultra 20x.")
 		return
 	}
 	token := strings.TrimSpace(input.RefreshToken)
