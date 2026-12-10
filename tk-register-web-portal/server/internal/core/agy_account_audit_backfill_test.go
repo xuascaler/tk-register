@@ -217,6 +217,28 @@ func TestAGYAuditBackfillBadHistoryAbortsBeforeAnyInsert(t *testing.T) {
 	}
 }
 
+func TestAGYAuditBackfillPreservesRefreshTokenSource(t *testing.T) {
+	service, owner, params, calls := agyBackfillFixture(t)
+	input := agyInput(params, "agy-rt-backfill-request")
+	input.CredentialSource = "refresh_token"
+	if result, err := service.Create(context.Background(), owner.ID, input, "web", nil); err != nil || result.Submission.Status != "accepted" {
+		t.Fatal("RT fixture did not submit", err)
+	}
+	agyBackfillDeleteAudits(t, service.Store)
+	result, err := service.Store.BackfillAGYSubmissionAudits(context.Background(), false)
+	if err != nil || result.AuthJSONInserted != 1 || result.ProxyURLInserted != 1 || *calls != 1 {
+		t.Fatalf("RT backfill failed: %+v %v", result, err)
+	}
+	var auth AGYAccountAuthJSONAudit
+	var proxy AGYAccountProxyURLAudit
+	if err := service.Store.DB.First(&auth).Error; err != nil || auth.CredentialSource != "refresh_token" {
+		t.Fatal("RT Auth JSON provenance lost", err)
+	}
+	if err := service.Store.DB.First(&proxy).Error; err != nil || proxy.CredentialSource != "refresh_token" {
+		t.Fatal("RT proxy provenance lost", err)
+	}
+}
+
 func TestAGYAuditBackfillWriteFailureRollsBackBothTables(t *testing.T) {
 	service, owner, params, calls := agyBackfillFixture(t)
 	s := service.Store

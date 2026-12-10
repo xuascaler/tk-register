@@ -135,7 +135,7 @@ func (s *Store) prepareAGYAuditBackfill(tx *gorm.DB, lock bool) (agyAuditBackfil
 			return plan, agyAuditBackfillError(sub.ID, "expected exactly one successful execution")
 		}
 		execution := matchingExecutions[0]
-		if sub.Status != "accepted" || execution.Status != "succeeded" || execution.Operation != "push" || execution.HTTPStatus == nil || *execution.HTTPStatus < 200 || *execution.HTTPStatus >= 300 || execution.RequestID == "" || sub.RemoteID == nil || !validSupplierRecordID(*sub.RemoteID) || !strings.HasPrefix(sub.Plan, "agy/") || sub.UserID == 0 || sub.VendorID == 0 || !enumValue(sub.Source, "web", "api") || !enumValue(sub.CredentialSource, "json", "oauth") || (sub.Source == "api") != (sub.APITokenID != nil) {
+		if sub.Status != "accepted" || execution.Status != "succeeded" || execution.Operation != "push" || execution.HTTPStatus == nil || *execution.HTTPStatus < 200 || *execution.HTTPStatus >= 300 || execution.RequestID == "" || sub.RemoteID == nil || !validSupplierRecordID(*sub.RemoteID) || !strings.HasPrefix(sub.Plan, "agy/") || sub.UserID == 0 || sub.VendorID == 0 || !enumValue(sub.Source, "web", "api") || !enumValue(sub.CredentialSource, "json", "oauth", "refresh_token") || (sub.Source == "api") != (sub.APITokenID != nil) {
 			return plan, agyAuditBackfillError(sub.ID, "submission/execution metadata is inconsistent")
 		}
 		if sub.FinishedAt == nil || execution.FinishedAt == nil || sub.FinishedAt.IsZero() || !sub.FinishedAt.Equal(*execution.FinishedAt) {

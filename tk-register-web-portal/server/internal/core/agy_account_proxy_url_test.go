@@ -28,6 +28,8 @@ func TestAGYProxyURLAuditAcceptedProxyAndDirectConnections(t *testing.T) {
 	}{
 		{"proxy-web", "web", "json", false, false},
 		{"proxy-oauth", "web", "oauth", false, false},
+		{"proxy-refresh-token", "web", "refresh_token", false, false},
+		{"direct-refresh-token", "web", "refresh_token", true, false},
 		{"proxy-api", "api", "json", false, false},
 		{"direct-omitted", "web", "json", true, false},
 		{"direct-empty", "web", "json", false, true},

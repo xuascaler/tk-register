@@ -31,6 +31,9 @@ type agyFlow struct {
 	AuthJSON                                                   map[string]any
 	ProxyCheck                                                 *agy.ProxyCheck
 	Purpose                                                    string
+	CredentialSource                                           string
+	DetectedPlan                                               string
+	SelectedPlan                                               string
 	UpdateTarget                                               *agyAuthJSONFlowTarget
 	UpdateResult                                               map[string]any
 }
@@ -54,6 +57,9 @@ func agyFlowView(f agyFlow) map[string]any {
 	}
 	if f.AccountEmail != "" {
 		view["account_email"] = f.AccountEmail
+	}
+	if plan := agyRTFlowPlan(f); f.CredentialSource == "refresh_token" && plan != "" {
+		view["plan"] = plan
 	}
 	if f.ProxyCheck != nil {
 		view["proxy_check"] = f.ProxyCheck
@@ -186,6 +192,10 @@ func (a *app) agyFlowVendor(ctx context.Context, id string) (core.VendorDTO, err
 }
 
 func (a *app) agyCredentialRoutes(w http.ResponseWriter, r *http.Request, user *core.User, route string) {
+	if route == "agy/credential-flows/import-rt" && r.Method == http.MethodPost {
+		a.importAGYRefreshToken(w, r, user)
+		return
+	}
 	if route == "agy/credential-flows" && r.Method == http.MethodPost {
 		a.startAGYFlow(w, r, user)
 		return
@@ -440,6 +450,21 @@ func (a *app) submitAGYFlow(w http.ResponseWriter, r *http.Request, user *core.U
 		return
 	}
 	input.VendorID, input.CredentialSource = f.VendorID, "oauth"
+	if f.CredentialSource == "refresh_token" {
+		boundPlan := agyRTFlowPlan(f)
+		if boundPlan == "" {
+			fail(w, 409, "AGY_PLAN_NOT_DETECTED", "Validate the refresh token again to confirm the plan selection.")
+			return
+		}
+		if raw, exists := input.Parameters["plan"]; exists {
+			if plan, valid := raw.(string); !valid || plan != boundPlan {
+				fail(w, 409, "AGY_FLOW_PLAN_MISMATCH", "The submitted plan does not match the verified plan selection. Validate the refresh token again.")
+				return
+			}
+		}
+		input.Parameters["plan"] = boundPlan
+		input.CredentialSource = f.CredentialSource
+	}
 	input.Parameters["auth_json"] = f.AuthJSON
 	if f.ProxyURL != "" {
 		input.Parameters["proxy_url"] = f.ProxyURL

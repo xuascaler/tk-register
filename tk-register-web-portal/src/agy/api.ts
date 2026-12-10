@@ -1,5 +1,20 @@
 import { APIError, request } from '../api';
-import type { AgyFlow, AgySubmissionDetail, AgyVendor } from './types';
+import type { AgyFlow, AgyFlowSubmissionRequest, AgyRTFlow, AgyRTImportRequest, AgySubmissionDetail, AgyVendor } from './types';
+import { validAgyEmail } from './validation';
+import { validAgyImportPlan } from './import-rt';
+
+export async function importAgyRefreshToken(body: AgyRTImportRequest, signal?: AbortSignal): Promise<AgyRTFlow> {
+  const flow = await request<AgyRTFlow>('/agy/credential-flows/import-rt', { method: 'POST', body, signal });
+  confirmedAgyFlow(flow, true);
+  if (!validAgyEmail(flow.account_email || '')) throw new Error('The authorization provider did not return a complete account. Start a new authorization.');
+  if (!validAgyImportPlan(flow.plan)) throw new Error('A supported AGY plan could not be detected. Validate the refresh token again.');
+  if (body.plan && body.plan !== 'auto' && flow.plan !== body.plan) throw new Error('The verified plan does not match your selection. Validate the refresh token again.');
+  return { flow_id: flow.flow_id, status: 'ready', expires_at: flow.expires_at, account_email: flow.account_email, plan: flow.plan, ...(flow.proxy_check ? { proxy_check: flow.proxy_check } : {}) };
+}
+
+export async function submitAgyCredentialFlow(body: AgyFlowSubmissionRequest, signal?: AbortSignal): Promise<AgySubmissionDetail> {
+  return confirmedAgySubmission(await request<AgySubmissionDetail>('/agy/submissions', { method: 'POST', body, signal }));
+}
 
 export async function loadAgyVendors(signal: AbortSignal): Promise<AgyVendor[]> {
   const result = await request<{ vendors: AgyVendor[] }>('/agy/vendors', { signal });

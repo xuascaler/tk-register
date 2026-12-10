@@ -35,7 +35,7 @@ func (v *AGYService) Create(ctx context.Context, userID uint64, input AGYCreateS
 	if input.CredentialSource == "" {
 		input.CredentialSource = "json"
 	}
-	if !enumValue(input.CredentialSource, "json", "oauth") {
+	if !enumValue(input.CredentialSource, "json", "oauth", "refresh_token") || (source == "api" && input.CredentialSource == "refresh_token") {
 		return AGYSubmissionDetail{}, vendorError(400, "INVALID_SOURCE", "Invalid AGY credential source.")
 	}
 	normalized, safe, err := ValidateAGYSubmissionInput(input.Parameters)

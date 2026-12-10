@@ -30,7 +30,7 @@ const auth = { auth_method: 'consumer', id_token_email: 'agy@example.test', toke
 const vendor = { id: '1', name: 'TK Register 0', enabled: true, configured: true, timezone: 'Asia/Shanghai', protocols: [{ id: '1', version_id: '1', code: 'submit_account', name: 'Submit account', operation: 'push', version: 1 }] };
 const snapshot = { id: '1', account_id: '8', snapshot_date: '2026-12-10', collected_at: timestamp, account_status: 'active', input_tokens_total: 1200000, output_tokens_total: 450000, cost_total: 72, currency: 'CNY', cost_total_usd: 10, usage_5h_percent: 26, usage_7d_percent: 42, data_source: 'website' };
 const own = { can_manage: true, id: '8', user_id: '2', user_email: 'member@example.test', account: auth.id_token_email, plan: 'agy/pro', vendor_id: '1', vendor_name: vendor.name, current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: savedSyncMessage, account_source: { id: 'myself', label: 'myself' }, snapshot };
-const submission = { id: '12', account: own.account, plan: own.plan, vendor_id: '1', vendor_name: vendor.name, remote_id: own.remote_id, remote_alias: 'agy-xxxx-20261210001', status: 'accepted', created_at: timestamp, updated_at: timestamp, user_email: own.user_email, account_source: own.account_source };
+const submission = { id: '12', account: own.account, plan: own.plan, vendor_id: '1', vendor_name: vendor.name, remote_id: own.remote_id, remote_alias: 'agy-xxxx-20261210001', status: 'accepted', credential_source: 'refresh_token', created_at: timestamp, updated_at: timestamp, user_email: own.user_email, account_source: own.account_source };
 const detail = { submission, executions: [{ id: '20', status: 'succeeded', http_status: 200, request_id: 'fixture-request-id', created_at: timestamp }, { id: '21', status: 'failed', http_status: 400, error_code: 'AGY_TEST_DIAGNOSTIC', error_body: rawUpstreamError, created_at: timestamp }] };
 let browser;
 try {
@@ -96,13 +96,17 @@ try {
 
     if (!admin) {
       await page.goto(`${origin}/tk-register/#/submit`);
-      await expect(page.locator('#authorize-organization')).toHaveText('Claude');
-      await expect(page.locator('#upload-organization')).toHaveText('Claude');
+      await expect(page.locator('#submit-organization')).toHaveText('Claude');
+      await expect(page.locator('.submission-page .organization-select')).toHaveCount(1);
+      await expect(page.locator('.authorize-page-tabs [role=tab]')).toHaveCount(2);
+      await expect(page.locator('#rt-submit-tab')).toHaveCount(0);
       await roundTripLanguage(async () => {
-        await expect(page.locator('#authorize-organization')).toHaveText('Claude');
-        await expect(page.locator('#upload-organization')).toHaveText('Claude');
-      }, async () => { await expect(page.locator('#authorize-organization')).toHaveText('Claude'); });
-      await choose('authorize-organization', 'AGY');
+        await expect(page.getByRole('combobox', { name: '厂商', exact: true })).toHaveText('Claude');
+        await expect(page.locator('.authorize-page-tabs [role=tab]')).toHaveCount(2);
+      }, async () => { await expect(page.locator('#submit-organization')).toHaveText('Claude'); });
+      await choose('submit-organization', 'AGY');
+      await expect(page.locator('.authorize-page-tabs [role=tab]')).toHaveCount(3);
+      await expect(page.locator('#rt-submit-tab')).toHaveText('Import RT');
       const authorize = page.locator('#authorize-submit-panel');
       await choose('agy-authorize-plan', 'pro'); await choose('agy-authorize-register_location', 'Japan');
       await page.locator('#agy-authorize-account').fill('entered@example.test');
@@ -112,10 +116,14 @@ try {
       await authorize.getByLabel('Proxy URL (optional)', { exact: true }).fill(proxyURL);
       await authorize.getByRole('button', { name: 'Test connection', exact: true }).click();
       await expect.poll(() => typeof finishProxy).toBe('function');
+      await expect(page.locator('#submit-organization')).toBeDisabled();
+      for (const id of ['authorize-submit-tab', 'manual-submit-tab', 'rt-submit-tab']) await expect(page.locator(`#${id}`)).toBeDisabled();
       await language('zh-CN');
       await expect(authorize.getByText('正在测试代理…', { exact: true })).toBeVisible();
+      await expect(page.locator('#submit-organization')).toBeDisabled();
       finishProxy();
       await expect(authorize.getByText(/已连接 · 出口 IP 203\.0\.113\.10/)).toBeVisible();
+      await expect(page.locator('#submit-organization')).toBeEnabled();
       await language('en-US');
       await expect(authorize.getByText(/Connected · Exit IP 203\.0\.113\.10/)).toBeVisible();
       await expect(authorize.getByLabel('Proxy URL (optional)', { exact: true })).toHaveValue(proxyURL);
@@ -126,8 +134,8 @@ try {
       await page.locator('#agy-callback').fill(callbackURL);
       await roundTripLanguage(async () => {
         await expect(authorize.getByRole('button', { name: '授权并提交', exact: true })).toBeVisible();
-        await expect(page.locator('#authorize-organization')).toHaveText('AGY');
-        await expect(page.locator('#upload-organization')).toHaveText('Claude');
+        await expect(page.locator('#submit-organization')).toHaveText('AGY');
+        await expect(page.locator('#rt-submit-tab')).toHaveText('导入 RT');
         await expect(page.locator('#agy-callback')).toHaveValue(callbackURL);
         await expect(authorize.locator('.authorize-link-display')).toHaveText('https://accounts.example.test/authorize?state=fixture');
         await expect(page.locator('#agy-authorize-register_location')).toHaveText('日本');
@@ -149,19 +157,21 @@ try {
       assert.equal(posts('/agy/submissions').length, 0);
       await authorize.getByRole('button', { name: 'Submit authorized account', exact: true }).click();
       await expect.poll(() => typeof finishSubmit).toBe('function');
+      await expect(page.locator('#submit-organization')).toBeDisabled();
+      for (const id of ['authorize-submit-tab', 'manual-submit-tab', 'rt-submit-tab']) await expect(page.locator(`#${id}`)).toBeDisabled();
       await language('zh-CN');
       await expect(authorize.getByText('正在提交账号…', { exact: true })).toBeVisible();
       finishSubmit();
       await expect(authorize.getByRole('heading', { name: '账号已提交', exact: true })).toBeVisible();
       await language('en-US');
       await expect(authorize.getByRole('heading', { name: 'Account submitted', exact: true })).toBeVisible();
+      await expect(page.locator('#submit-organization')).toBeEnabled();
       assert.equal(posts('/agy/submissions').length, 1);
       assert.equal(posts('/agy/submissions')[0].body.credential_flow_id, 'agy-mock-flow');
       assert.equal(posts('/agy/submissions')[0].body.parameters.proxy_url, proxyURL);
 
       await page.locator('#manual-submit-tab').click();
-      await expect(page.locator('#upload-organization')).toHaveText('Claude');
-      await choose('upload-organization', 'AGY');
+      await expect(page.locator('#submit-organization')).toHaveText('AGY');
       const upload = page.locator('#manual-submit-panel');
       await upload.getByRole('button', { name: 'Submit account', exact: true }).click();
       await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose pro or ultra.');
@@ -220,8 +230,12 @@ try {
       await expect(page.locator('.agy-submission-detail')).toContainText(submission.remote_alias);
       await expect(page.locator('.agy-submission-detail pre')).toHaveText(rawUpstreamError);
       await expect(page.locator('.agy-submission-detail')).toContainText('AGY_TEST_DIAGNOSTIC');
+      await expect(page.locator('.agy-submission-detail')).toContainText('刷新令牌导入');
       await expect(page.locator('.agy-submission-detail')).not.toContainText('Submission attempts');
-    }, async () => { await expect(page.getByRole('heading', { name: 'Submission attempts', exact: true })).toBeVisible(); });
+    }, async () => {
+      await expect(page.getByRole('heading', { name: 'Submission attempts', exact: true })).toBeVisible();
+      await expect(page.locator('.agy-submission-detail')).toContainText('Refresh token import');
+    });
 
     await page.goto(`${origin}/tk-register/${accountsHash}?organization=agy`);
     await expect(page.getByRole('heading', { name: 'Coming soon', exact: true })).toBeVisible();

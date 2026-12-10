@@ -126,6 +126,7 @@ export function AgySubmissionDetails({ id, admin = false, onBack, backLabel }: {
       <section className='panel'>
         <dl className='agy-detail-grid'>
           <div><dt>{t('Organization')}</dt><dd>AGY</dd></div>
+          <div><dt>{t('Credential source')}</dt><dd>{item.credential_source === 'refresh_token' ? t('Refresh token import') : item.credential_source === 'oauth' ? t('OAuth authorization') : item.credential_source === 'json' ? 'Auth JSON' : t('Not returned')}</dd></div>
           <div><dt>{t('Return ID')}</dt><dd>{item.remote_id || t('Not returned')}</dd></div>
           <div><dt>{t('Alias')}</dt><dd>{item.remote_alias || t('Not returned')}</dd></div>
           <div><dt>{t('Submitted')}</dt><dd>{timestamp(item.created_at)}</dd></div>

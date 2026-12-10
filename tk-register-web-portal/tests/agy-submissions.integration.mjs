@@ -61,26 +61,26 @@ try {
     });
     const choose = async (id, label) => { await page.locator(`#${id}`).click(); await page.getByRole('option', { name: label, exact: true }).click(); };
     await page.goto(`${origin}/tk-register/#/submit`);
-    await expect(page.locator('#authorize-organization')).toHaveText('Claude');
+    await expect(page.locator('#submit-organization')).toHaveText('Claude');
     if (scenario === 'upload') {
       await page.getByLabel('Account proxy', { exact: true }).fill('http://proxy.example.test:8080');
       await page.getByRole('button', { name: 'Test connection', exact: true }).click();
-      await expect(page.locator('#authorize-organization')).toBeDisabled();
+      await expect(page.locator('#submit-organization')).toBeDisabled();
       await expect(page.getByRole('tab', { name: 'Upload Auth JSON', exact: true })).toBeDisabled();
       await expect.poll(() => typeof releaseClaudeProxy).toBe('function'); releaseClaudeProxy();
-      await expect(page.locator('#authorize-organization')).toBeEnabled();
+      await expect(page.locator('#submit-organization')).toBeEnabled();
       await page.getByLabel('Account proxy', { exact: true }).fill('');
     }
-    await choose('authorize-organization', 'AGY');
+    await choose('submit-organization', 'AGY');
     if (scenario === 'metadata') {
-      await expect(page.getByText('AGY platform settings are unavailable.', { exact: true })).toBeVisible();
+      await expect(page.locator('#authorize-submit-panel').getByText('AGY platform settings are unavailable.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Generate authorization link', exact: true })).toHaveCount(0);
     } else {
       await choose('agy-authorize-plan', 'ultra');
       await page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
-      await expect(page.locator('#upload-organization')).toHaveText('Claude');
-      await expect(page.getByLabel('Account password', { exact: true })).toBeVisible();
-      await choose('upload-organization', 'AGY');
+      await expect(page.locator('#submit-organization')).toHaveText('AGY');
+      await expect(page.locator('#agy-upload-account')).toBeVisible();
+      await expect(page.getByLabel('Account password', { exact: true })).toHaveCount(0);
       await page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
       await expect(page.locator('#agy-authorize-plan')).toHaveText('ultra');
       const mode = ['upload', 'unknown'].includes(scenario) ? 'upload' : 'authorize';

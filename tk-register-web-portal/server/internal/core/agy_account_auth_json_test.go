@@ -42,6 +42,7 @@ func TestAGYAuthJSONAuditAcceptedSourcesPreserveCompleteCredentials(t *testing.T
 	}{
 		{"web-json", "web", "json", false},
 		{"web-oauth", "web", "oauth", false},
+		{"web-refresh-token", "web", "refresh_token", false},
 		{"api-json", "api", "json", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

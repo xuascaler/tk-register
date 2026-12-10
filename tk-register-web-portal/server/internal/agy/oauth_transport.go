@@ -181,7 +181,7 @@ func (t allowedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL == nil || r.URL.User != nil || r.URL.Opaque != "" || r.URL.Fragment != "" || r.Host != "" && r.Host != r.URL.Host {
 		return nil, failure("request", "TARGET_FORBIDDEN", 0)
 	}
-	valid := r.Method == http.MethodPost && r.URL.String() == TokenURL || r.Method == http.MethodGet && (r.URL.String() == UserInfoURL || r.URL.String() == proxyCheckURL)
+	valid := r.Method == http.MethodPost && (r.URL.String() == TokenURL || r.URL.String() == loadCodeAssistURL) || r.Method == http.MethodGet && (r.URL.String() == UserInfoURL || r.URL.String() == proxyCheckURL)
 	if !valid {
 		return nil, failure("request", "TARGET_FORBIDDEN", 0)
 	}

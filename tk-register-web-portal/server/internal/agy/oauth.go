@@ -39,6 +39,7 @@ type Authorization struct {
 
 type Credentials struct {
 	Email    string
+	Plan     string
 	AuthJSON map[string]any
 }
 
@@ -65,7 +66,18 @@ func (e *Error) Error() string {
 		return "The proxy must resolve exclusively to public Internet addresses."
 	case "INVALID_CALLBACK":
 		return "The authorization callback is invalid. Start a new authorization flow."
+	case "INVALID_REFRESH_TOKEN":
+		return "Enter a valid refresh token."
+	case "INVALID_PLAN_SELECTION":
+		return "Choose Auto, Pro, or Ultra."
+	case "PLAN_QUERY_FAILED":
+		return "Unable to read this account's AGY plan. Check the connection and try again."
+	case "PLAN_UNSUPPORTED":
+		return "Google did not confirm a supported Pro or Ultra plan for this account."
 	case "INVALID_TOKEN_RESPONSE":
+		if e.Stage == "refresh" {
+			return "Google did not return complete credentials. Import a valid refresh token or authorize the account again."
+		}
 		return "Google did not return complete access and refresh tokens. Start a new authorization flow."
 	case "INVALID_EMAIL_RESPONSE":
 		return "Google did not return a valid account email. Start a new authorization flow."
@@ -75,20 +87,32 @@ func (e *Error) Error() string {
 		if e.Stage == "proxy_test" {
 			return "The proxy test timed out. Check the proxy connection and try again."
 		}
+		if e.Stage == "refresh" {
+			return "The token refresh request timed out. Its result could not be confirmed. Authorize the account again if the refresh token no longer works."
+		}
 		return "The authorization request timed out. Its result could not be confirmed. Start a new authorization flow instead of resending the code."
 	case "CONNECTION_FAILED", "DNS_FAILED":
 		if e.Stage == "proxy_test" || e.Stage == "network" {
 			return "The proxy connection could not be established. Check the proxy and try again."
+		}
+		if e.Stage == "refresh" {
+			return "The token refresh connection failed. Check the connection and import the refresh token again."
 		}
 		return "The authorization connection failed. Start a new authorization flow before trying again."
 	case "UPSTREAM_REJECTED":
 		if e.Stage == "proxy_test" {
 			return "The proxy check was rejected. Check the proxy configuration."
 		}
+		if e.Stage == "refresh" {
+			return "Google rejected the refresh token request. Check the refresh token or authorize the account again."
+		}
 		return "The authorization provider rejected the request. Start a new authorization flow."
 	case "INVALID_RESPONSE", "INCOMPLETE_RESPONSE":
 		if e.Stage == "proxy_test" {
 			return "The proxy check returned an unreadable response."
+		}
+		if e.Stage == "refresh" {
+			return "Google returned an unreadable token refresh response. Authorize the account again if the refresh token no longer works."
 		}
 		return "The authorization provider returned an unreadable response. Start a new authorization flow."
 	case "TARGET_FORBIDDEN", "INVALID_ADDRESS":

@@ -9,6 +9,11 @@ export type AgyFlow = {
   account_email?: string;
   proxy_check?: AgyProxyCheck;
 };
+export type AgyPlan = 'agy/pro' | 'agy/ultra';
+export type AgyRTPlanSelection = 'auto' | AgyPlan;
+export type AgyRTImportRequest = { vendor_id: string; refresh_token: string; proxy_url?: string; plan?: AgyRTPlanSelection };
+export type AgyRTFlow = AgyFlow & { status: 'ready'; account_email: string; plan: AgyPlan };
+export type AgyFlowSubmissionRequest = { vendor_id: string; credential_flow_id: string; client_request_key: string; parameters: Record<string, unknown> };
 export type AgySubmission = {
   id: string;
   account: string;
@@ -24,6 +29,7 @@ export type AgySubmission = {
   user_email?: string;
   user?: { email: string };
   account_source?: { id: string; label: string };
+  credential_source?: 'json' | 'oauth' | 'refresh_token';
 };
 export type AgyExecution = { id: string; status: string; request_id?: string; http_status?: number | null; error_code?: string | null; message?: string | null; error_body?: string; error_body_truncated?: boolean; error_body_incomplete?: boolean; error_body_omitted_reason?: string; created_at?: string; finished_at?: string | null };
 export type AgySubmissionDetail = { submission: AgySubmission; executions: AgyExecution[] };
