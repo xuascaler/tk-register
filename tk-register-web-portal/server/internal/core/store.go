@@ -179,6 +179,10 @@ func Open(driver, dsn, encryptionKey string) (*Store, error) {
 		s.Close()
 		return nil, errors.New("could not migrate AGY Auth JSON API permissions")
 	}
+	if err = s.migrateAPITokenAllScopes(); err != nil {
+		s.Close()
+		return nil, errors.New("could not migrate complete API token permissions")
+	}
 	if err = s.migrateAdmin(); err != nil {
 		s.Close()
 		return nil, err
