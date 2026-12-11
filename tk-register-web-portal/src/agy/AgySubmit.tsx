@@ -154,7 +154,7 @@ export default function AgySubmit({ mode, onDirty, onBusy, onCreated, onHistory 
   function restart() {
     setFlow(null); setCallback(''); setResult(null); setError(''); setStage('setup'); clientKey.current = ''; setProxyCheck(null); setProxyMessage(null);
   }
-  function nextAccount() { restart(); setDraft(current => ({ ...current, account: '', auth_json: '', proxy_url: '', remark: '' })); setFileName(''); }
+  function nextAccount() { restart(); setDraft(current => ({ ...current, account: '', auth_json: '', proxy_url: '', remark: '', register_time: emptyAgyDraft().register_time })); setErrors({}); setFileName(''); }
   const fieldError = (key: keyof AgyDraft) => {
     const issue = errors[key];
     return issue ? <p className='field-error' id={`agy-${mode}-${key}-error`}>{fieldMessage(issue)}</p> : null;
@@ -167,6 +167,7 @@ export default function AgySubmit({ mode, onDirty, onBusy, onCreated, onHistory 
   const metadata = <>
     <div className='form-grid'>{select('plan', 'Plan', agyPlans)}{select('register_location', 'Registration location', agyLocations)}</div>
     <p className='field-help'>{t('Select the plan that matches your account’s current subscription.')}</p>
+    <div className='field'><label htmlFor={`agy-${mode}-register_time`}>{t('Registration date')}</label><input {...attrs('register_time')} type='date' required max={draft.plan_start_time || undefined} />{fieldError('register_time')}</div>
     <div className='form-grid'>{(['plan_start_time', 'plan_end_time'] as const).map(key => <div className='field' key={key}>
       <label htmlFor={`agy-${mode}-${key}`}>{t(key === 'plan_start_time' ? 'Plan start date' : 'Plan end date')}</label>
       <input {...attrs(key)} type='date' />{fieldError(key)}

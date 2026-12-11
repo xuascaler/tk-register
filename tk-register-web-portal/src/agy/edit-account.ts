@@ -5,14 +5,14 @@ import { agyPlans, sameAgyEmail, validAgyDate, validateAgyProxy } from './valida
 
 export type AgyAccountEditForm = {
   account: string; revision: string; plan: string; register_location: string;
-  plan_start_time: string; plan_end_time: string; remark: string;
+  register_time: string; plan_start_time: string; plan_end_time: string; remark: string;
   credentials_editable: boolean; credentials_reason: string;
   has_auth_json: boolean; has_proxy: boolean; proxy_url_masked: string;
 };
-export type AgyAccountEditDraft = Pick<AgyAccountEditForm, 'plan' | 'plan_start_time' | 'plan_end_time' | 'remark'> & {
+export type AgyAccountEditDraft = Pick<AgyAccountEditForm, 'plan' | 'register_time' | 'plan_start_time' | 'plan_end_time' | 'remark'> & {
   auth_json: string; proxy_mode: 'keep' | 'replace' | 'remove'; proxy_url: string;
 };
-export type AgyAccountEditInput = Pick<AgyAccountEditForm, 'revision' | 'plan' | 'plan_start_time' | 'plan_end_time' | 'remark'> & { auth_json?: string; proxy_url?: string };
+export type AgyAccountEditInput = Pick<AgyAccountEditForm, 'revision' | 'plan' | 'plan_start_time' | 'plan_end_time' | 'remark'> & { register_time?: string; auth_json?: string; proxy_url?: string };
 export type AgyAccountEditResult = {
   updated: true; audit_id: string; account: SyncedAccount | null; sync_job_id: string | null; refresh_status: 'queued' | 'unconfirmed';
   refresh_message: string; updated_at: string; local_saved: boolean;
@@ -26,16 +26,18 @@ export function readAgyAccountEditForm(value: unknown, email: string): AgyAccoun
     typeof form.credentials_editable !== 'boolean' || typeof form.has_auth_json !== 'boolean' || typeof form.has_proxy !== 'boolean') {
     throw new Error('The saved account information could not be loaded. Please try again.');
   }
-  return form as AgyAccountEditForm;
+  if (form.register_time != null && typeof form.register_time !== 'string') throw new Error('The saved account information could not be loaded. Please try again.');
+  return { ...form, register_time: form.register_time || '' } as AgyAccountEditForm;
 }
 
 export function agyAccountEditDraft(form: AgyAccountEditForm): AgyAccountEditDraft {
-  return { plan: form.plan, plan_start_time: form.plan_start_time, plan_end_time: form.plan_end_time, remark: form.remark, auth_json: '', proxy_mode: 'keep', proxy_url: '' };
+  return { plan: form.plan, register_time: form.register_time || '', plan_start_time: form.plan_start_time, plan_end_time: form.plan_end_time, remark: form.remark, auth_json: '', proxy_mode: 'keep', proxy_url: '' };
 }
 
 export function agyAccountEditChanges(form: AgyAccountEditForm, draft: AgyAccountEditDraft): string[] {
   const changed: string[] = [];
   if (form.plan !== draft.plan) changed.push('Plan');
+  if ((form.register_time || '') !== draft.register_time) changed.push('Registration date');
   if (form.plan_start_time !== draft.plan_start_time || form.plan_end_time !== draft.plan_end_time) changed.push('Dates');
   if (form.remark !== draft.remark) changed.push('Remark');
   if (draft.auth_json.trim()) changed.push('Auth JSON');
@@ -45,10 +47,15 @@ export function agyAccountEditChanges(form: AgyAccountEditForm, draft: AgyAccoun
 
 export function agyAccountEditInput(form: AgyAccountEditForm, draft: AgyAccountEditDraft): AgyAccountEditInput {
   if (!agyPlans.some(plan => plan.value === draft.plan)) throw new Error('Choose Pro, Ultra 5x, or Ultra 20x.');
+  if (!draft.register_time) throw new Error('Registration date is required for this existing account. Please enter its actual registration date.');
+  if (!validAgyDate(draft.register_time)) throw new Error('Choose a valid date.');
+  if (form.register_time && draft.register_time !== form.register_time) throw new Error('Registration date cannot be changed.');
+  if (validAgyDate(draft.plan_start_time) && draft.register_time > draft.plan_start_time) throw new Error('Registration date must be on or before the plan start date.');
   if (!validAgyDate(draft.plan_start_time) || !validAgyDate(draft.plan_end_time)) throw new Error('Choose a valid date.');
   if (draft.plan_end_time <= draft.plan_start_time) throw new Error('Plan end date must be after the plan start date.');
   if (Array.from(draft.remark).length > 2000 || draft.remark.includes('\0')) throw new Error('Remark must be 2,000 characters or fewer and cannot contain null characters.');
   const body: AgyAccountEditInput = { revision: form.revision, plan: draft.plan, plan_start_time: draft.plan_start_time, plan_end_time: draft.plan_end_time, remark: draft.remark };
+  if (!form.register_time) body.register_time = draft.register_time;
   if (!form.credentials_editable && (draft.auth_json.trim() || draft.proxy_mode !== 'keep')) throw new Error('Credentials and proxy cannot be changed in this account’s current state.');
   if (draft.auth_json.trim()) body.auth_json = agyAuthDocument(draft.auth_json, form.account);
   if (draft.proxy_mode === 'remove') body.proxy_url = '';

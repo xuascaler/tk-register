@@ -43,6 +43,12 @@ test('AGY edit response documents a persisted job without implying a fresh obser
   assert.equal(agyAuthJSONUpdateResponse(7.2).data.refresh_status, 'not_requested', 'Standalone credential update contract stays unchanged');
   assert.equal(agyEditErrors.find(error => error.code === 'ACCOUNT_EDIT_UNCONFIRMED')?.status, '409 / 504');
   assert.equal(agyEditErrors.find(error => error.code === 'ACCOUNT_EDIT_NO_CHANGES')?.status, '400');
+  assert.equal(agyEditErrors.find(error => error.code === 'REGISTRATION_DATE_REQUIRED')?.status, '400');
+  assert.equal(agyEditFields.find(field => field.name === 'register_time')?.required, undefined, 'Existing saved registration dates can be omitted');
+  assert.match(agyEditNotes.local, /400 REGISTRATION_DATE_REQUIRED/);
+  const registrationExample = agyEditExamples.find(example => 'register_time' in example.body);
+  assert.ok(registrationExample && 'register_time' in registrationExample.body);
+  assert.equal(registrationExample.body.register_time, '2026-12-01', 'Legacy accounts have an explicit date-repair example');
 });
 
 test('AGY edit contract, examples and recovery guidance have Chinese translations', () => {

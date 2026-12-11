@@ -12,7 +12,7 @@ const countries: Record<string, string> = {
   US: 'United States', VN: 'Vietnam', SG: 'Singapore', GB: 'United Kingdom', MY: 'Malaysia', DE: 'Germany', ID: 'Indonesia', HK: 'Hong Kong', ZA: 'South Africa', PH: 'Philippines', CA: 'Canada', KR: 'South Korea', FR: 'France', JP: 'Japan', TW: 'Taiwan', PT: 'Portugal', AU: 'Australia', IT: 'Italy', NL: 'Netherlands', BR: 'Brazil', NZ: 'New Zealand', PK: 'Pakistan', IN: 'India', ES: 'Spain', DK: 'Denmark', NP: 'Nepal', IL: 'Israel', EG: 'Egypt', FI: 'Finland', AE: 'United Arab Emirates', PE: 'Peru', KH: 'Cambodia', KE: 'Kenya', GE: 'Georgia', TH: 'Thailand', MX: 'Mexico', LT: 'Lithuania', IE: 'Ireland', NG: 'Nigeria',
 };
 export const agyLocations = Object.entries(countries).map(([value, label]) => ({ value, label }));
-export type AgyDraft = { account: string; plan: string; register_location: string; plan_start_time: string; plan_end_time: string; proxy_url: string; remark: string; auth_json: string };
+export type AgyDraft = { account: string; plan: string; register_location: string; register_time: string; plan_start_time: string; plan_end_time: string; proxy_url: string; remark: string; auth_json: string };
 export type AgyErrors = Partial<Record<keyof AgyDraft, string | AuthFieldError>>;
 export function emptyAgyDraft(now = new Date()): AgyDraft {
   return { account: '', plan: '', register_location: '', ...agyPlanDates(now), proxy_url: '', remark: '', auth_json: '' };
@@ -51,7 +51,8 @@ export function validateAgyDraft(draft: AgyDraft, mode: 'authorize' | 'upload'):
   const errors: AgyErrors = {};
   if (!agyPlans.some(plan => plan.value === draft.plan)) errors.plan = 'Choose Pro, Ultra 5x, or Ultra 20x.';
   if (!agyLocations.some(location => location.value === draft.register_location)) errors.register_location = 'Choose a registration location.';
-  for (const key of ['plan_start_time', 'plan_end_time'] as const) if (!validAgyDate(draft[key])) errors[key] = 'Choose a valid date.';
+  for (const key of ['register_time', 'plan_start_time', 'plan_end_time'] as const) if (!validAgyDate(draft[key])) errors[key] = 'Choose a valid date.';
+  if (validAgyDate(draft.register_time) && validAgyDate(draft.plan_start_time) && draft.register_time > draft.plan_start_time) errors.register_time = 'Registration date must be on or before the plan start date.';
   if (validAgyDate(draft.plan_start_time) && validAgyDate(draft.plan_end_time) && draft.plan_end_time <= draft.plan_start_time) errors.plan_end_time = 'Plan end date must be after the plan start date.';
   if ((mode === 'upload' || draft.account.trim()) && !validAgyEmail(draft.account)) errors.account = 'Enter a valid account email.';
   const proxyError = validateAgyProxy(draft.proxy_url); if (proxyError) errors.proxy_url = proxyError;
@@ -65,7 +66,7 @@ export function validateAgyDraft(draft: AgyDraft, mode: 'authorize' | 'upload'):
   return errors;
 }
 export function agyParameters(draft: AgyDraft, mode: 'authorize' | 'upload', authorizedEmail?: string) {
-  const parameters: Record<string, unknown> = { account: (authorizedEmail ?? draft.account).trim(), plan: draft.plan, register_location: draft.register_location, plan_start_time: draft.plan_start_time, plan_end_time: draft.plan_end_time };
+  const parameters: Record<string, unknown> = { account: (authorizedEmail ?? draft.account).trim(), plan: draft.plan, register_location: draft.register_location, register_time: draft.register_time, plan_start_time: draft.plan_start_time, plan_end_time: draft.plan_end_time };
   if (draft.proxy_url.trim()) parameters.proxy_url = draft.proxy_url.trim();
   if (draft.remark.trim()) parameters.remark = draft.remark.trim();
   if (mode === 'upload') {

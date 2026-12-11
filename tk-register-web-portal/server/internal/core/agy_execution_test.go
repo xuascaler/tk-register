@@ -38,7 +38,7 @@ func agyFixture(t *testing.T) (*AGYService, User, map[string]any) {
 	}
 	parameters := map[string]any{
 		"plan": "agy/pro", "account": "agy-account@example.com", "register_location": "JP",
-		"plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01",
+		"register_time": "2026-11-30", "plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01",
 		"auth_json": map[string]any{"auth_method": "consumer", "id_token_email": "agy-account@example.com", "token": map[string]any{
 			"access_token": "agy-access-secret", "refresh_token": "agy-refresh-secret", "expiry": "2027-01-01T00:00:00Z"}, "project_id": "private-project"},
 		"proxy_url": "socks5://proxy-user:proxy-p%40ss@proxy.example.com:3000", "remark": "test remark",
@@ -74,7 +74,7 @@ func TestAGYSubmitPersistsEncryptedCredentialsAndIsolatesClaude(t *testing.T) {
 		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body["proxy_url"] != parameters["proxy_url"] || body["register_location"] != "JP" || body["plan"] != "agy/pro" || body["auth_json"].(map[string]any)["project_id"] != "private-project" {
+		if body["register_time"] != parameters["register_time"] || body["proxy_url"] != parameters["proxy_url"] || body["register_location"] != "JP" || body["plan"] != "agy/pro" || body["auth_json"].(map[string]any)["project_id"] != "private-project" {
 			t.Error("AGY request parameters were changed or dropped")
 		}
 		if _, exists := body["password"]; exists {
@@ -99,6 +99,10 @@ func TestAGYSubmitPersistsEncryptedCredentialsAndIsolatesClaude(t *testing.T) {
 	}
 	if record.ActiveAccountKey == nil || record.CredentialSource != "json" || record.Source != "web" || record.UserID != user.ID || record.CredentialID == 0 {
 		t.Fatal("missing attribution or accepted account lock")
+	}
+	var safeParameters map[string]any
+	if err := json.Unmarshal([]byte(record.ParametersJSON), &safeParameters); err != nil || safeParameters["register_time"] != parameters["register_time"] {
+		t.Fatal("submission history lost the supplied registration date", err)
 	}
 	plain, err := service.Store.decrypt(agySubmissionSecretKey(user.ID, input.ClientRequestKey), record.SecretParametersCiphertext)
 	if err != nil {

@@ -57,4 +57,10 @@ export const agyAccountEditMessages: Record<string, string> = {
   'Account edited. Account status is updated by scheduled background checks.': '账号已编辑。账号状态将由后台定时同步更新。',
   'The supplier accepted the edit, but local data could not be confirmed. Reload the account before trying again.': '上游已接受本次编辑，但无法确认本地数据，请重新加载账号后再操作。',
   'Account edited, but saved account data could not be loaded. Reload the account.': '账号已编辑，但未能读取已保存的账号数据，请重新加载账号。',
+  "Registration date is required for this existing account. Please enter its actual registration date.": "此历史账号需要补充注册日期，请填写账号的真实注册日期。",
+  "Registration date cannot be changed.": "注册日期不可修改。",
+  "This AGY account has no registration date. Add register_time through Edit account before updating Auth JSON.": "此 AGY 账号缺少注册日期。请先通过编辑账号补充 register_time，再更新 Auth JSON。",
+  "This AGY account has no registration date. Provide register_time before saving.": "此 AGY 账号缺少注册日期。保存前请提供 register_time。",
+  "An existing registration date cannot be changed.": "已有注册日期不可修改。",
+  "Use YYYY-MM-DD for the registration date.": "注册日期请使用 YYYY-MM-DD 格式。",
 };

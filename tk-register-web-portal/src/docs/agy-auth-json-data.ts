@@ -8,7 +8,7 @@ export const agyAuthJSONUpdateEndpoint = {
   description: 'Replace an owned AGY account’s Google authentication data.',
   scope: 'agy:auth-json:update',
   limit: '100 requests / minute',
-  note: 'Updates an existing accepted AGY account. It preserves the supplier’s current plan, dates, registration location, notes, and proxy. No new submission or extra synchronization is created. A confirmed credential update does not guarantee that the account is active.',
+  note: 'Updates an existing accepted AGY account. It preserves the supplier’s current registration date, plan, plan dates, registration location, notes, and proxy. If the registration date is missing, first add the actual date through Edit account. No new submission or extra synchronization is created. A confirmed credential update does not guarantee that the account is active.',
 } as const;
 
 export const agyAuthJSONUpdateFields: FieldDefinition[] = [
@@ -19,6 +19,7 @@ export const agyAuthJSONUpdateFields: FieldDefinition[] = [
 
 export const agyAuthJSONUpdateErrors: ErrorDefinition[] = [
   { status: '400', code: 'INVALID_REQUEST / INVALID_PARAMETERS', description: 'Send only username, account, and a complete valid AGY auth_json, each once, with no query parameters. The request body must fit within 3 MiB and auth_json within 1 MiB. Check auth_method, id_token_email, and token.access_token, token.refresh_token, and token.expiry.' },
+  { status: '400', code: 'REGISTRATION_DATE_REQUIRED', description: 'The supplier account has no registration date. Add the actual register_time through Edit account before updating Auth JSON. Do not add register_time to this credential-update request.' },
   { status: '400', code: 'AUTH_JSON_EMAIL_MISMATCH', description: 'auth_json.id_token_email does not match account after normalization. Supply Google credentials for the requested AGY account.' },
   { status: '401', code: 'INVALID_API_TOKEN', description: 'The token is missing, invalid, revoked, or expired, or the user cannot authenticate. Supply an active personal token.' },
   { status: '403', code: 'INSUFFICIENT_SCOPE', description: 'The token is valid but lacks agy:auth-json:update. Check its permissions before retrying.' },

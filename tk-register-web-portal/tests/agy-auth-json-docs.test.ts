@@ -50,4 +50,6 @@ test('AGY update documentation translates its contract and distinguishes uncerta
   for (const text of texts) assert.equal(t(text), text);
   assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'AUTH_JSON_UPDATE_UNCONFIRMED')?.status, '504');
   assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'AUTH_JSON_UPDATE_REJECTED')?.status, '502');
+  assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'REGISTRATION_DATE_REQUIRED')?.status, '400');
+  assert.match(endpoints['update-agy-auth-json'].note, /registration date.*Edit account/);
 });

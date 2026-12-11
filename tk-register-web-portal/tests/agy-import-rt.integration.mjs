@@ -77,9 +77,11 @@ try {
         const flow = flows.get(body.credential_flow_id);
         assert.ok(flow, 'submission must use a verified flow');
         assert.equal(body.parameters.account, flow.account_email);
+        assert.match(body.parameters.register_time, /^\d{4}-\d{2}-\d{2}$/);
+        assert.ok(body.parameters.register_time <= body.parameters.plan_start_time);
         assert.equal(body.vendor_id, vendor.id);
         assert.match(body.client_request_key, /^[0-9a-f-]{36}$/i);
-        for (const forbidden of ['plan', 'auth_json', 'refresh_token', 'access_token', 'password', 'register_time', 'payment_method']) assert.equal(forbidden in body.parameters, false, `credential-flow submission leaked ${forbidden}`);
+        for (const forbidden of ['plan', 'auth_json', 'refresh_token', 'access_token', 'password', 'payment_method']) assert.equal(forbidden in body.parameters, false, `credential-flow submission leaked ${forbidden}`);
         assert.equal('refresh_token' in body, false);
         if (scenario === 'pro' && flow.token === 'fixture-alpha') await new Promise(done => { releaseSubmit = done; releases.push(done); });
         if (flow.token === 'fixture-network') return reply(503, { success: false, code: 'UPSTREAM_UNAVAILABLE', message: 'The submission result could not be confirmed.' });
@@ -95,6 +97,7 @@ try {
     const submissions = () => calls.filter(call => call.path === '/agy/submissions' && call.method === 'POST');
     const panel = page.locator('#rt-submit-panel');
     const dateDefaults = async (dates = initialDates) => {
+      await expect(page.locator('#agy-rt-register_time')).toHaveValue(dates[0]);
       await expect(page.locator('#agy-rt-plan_start_time')).toHaveValue(dates[0]);
       await expect(page.locator('#agy-rt-plan_end_time')).toHaveValue(dates[1]);
       await expect(page.locator('#agy-rt-register_location')).toHaveText('United States');
@@ -131,6 +134,7 @@ try {
       await page.locator('#agy-rt-tokens').fill(tokens);
       if (custom) {
         await choose('agy-rt-register_location', 'Japan');
+        await page.locator('#agy-rt-register_time').fill('2026-12-01');
         await page.locator('#agy-rt-plan_start_time').fill('2026-12-10');
         await page.locator('#agy-rt-plan_end_time').fill('2027-01-10');
         await panel.getByLabel('Proxy URL (optional)', { exact: true }).fill(proxy);
@@ -201,7 +205,7 @@ try {
         }
         await expect(panel.getByRole('heading', { name: 'Import result', exact: true })).toBeVisible();
         assert.equal(submissions().length, 1, 'one import must submit exactly one account');
-        assert.deepEqual(submissions()[0].body.parameters, { account: `${token.replace('fixture-', '')}@example.test`, register_location: 'JP', plan_start_time: '2026-12-10', plan_end_time: '2027-01-10', proxy_url: proxy, remark: 'Synthetic single RT fixture' });
+        assert.deepEqual(submissions()[0].body.parameters, { account: `${token.replace('fixture-', '')}@example.test`, register_location: 'JP', register_time: '2026-12-01', plan_start_time: '2026-12-10', plan_end_time: '2027-01-10', proxy_url: proxy, remark: 'Synthetic single RT fixture' });
         assert.equal(flows.get(submissions()[0].body.credential_flow_id).plan, plan);
         await expect(panel.getByText('Accepted', { exact: true })).toHaveCount(1);
         await expect(panel.getByText('Return ID', { exact: true })).toHaveCount(1);

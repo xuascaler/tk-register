@@ -15,13 +15,14 @@ test('RT dates use the Shanghai calendar and clamp six calendar months at month 
     ['2027-08-31T00:00:00Z', '2027-08-31', '2028-02-29'],
     ['2026-12-31T00:00:00Z', '2026-12-31', '2027-06-30'],
   ];
-  for (const [now, start, end] of cases) assert.deepEqual(agyImportDates(new Date(now)), { plan_start_time: start, plan_end_time: end });
+  for (const [now, start, end] of cases) assert.deepEqual(agyImportDates(new Date(now)), { register_time: start, plan_start_time: start, plan_end_time: end });
 });
 
 test('RT drafts default to Auto and accept manual plans while other AGY forms require a plan choice', () => {
   const fresh = emptyAgyImportDraft(new Date('2026-12-09T16:00:00Z'));
   assert.equal(fresh.plan, 'auto');
   assert.equal(fresh.register_location, 'US');
+  assert.equal(fresh.register_time, '2026-12-10');
   for (const key of ['proxy_url', 'remark'] as const) assert.equal(fresh[key], '');
   assert.deepEqual(validateAgyImportDraft(fresh), {});
   for (const plan of ['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x'] as const) assert.deepEqual(validateAgyImportDraft({ ...fresh, plan }), {});
@@ -50,7 +51,7 @@ test('RT settings validate account details but leave submission plan bound to th
   assert.deepEqual(Object.keys(invalid), ['register_location', 'plan_end_time', 'proxy_url', 'remark']);
   assert.ok(validateAgyImportDraft({ ...fresh, plan_start_time: '2026-02-30' }).plan_start_time);
   const tampered = { ...fresh, plan: 'agy/ultra-20x' as const, auth_json: 'not-a-client-credential', proxy_url: ' socks5://proxy.example:1080 ', remark: ' note ' };
-  assert.deepEqual(agyImportParameters(tampered, ' verified@example.test '), { account: 'verified@example.test', register_location: 'US', plan_start_time: '2026-12-10', plan_end_time: '2027-06-10', proxy_url: 'socks5://proxy.example:1080', remark: 'note' });
+  assert.deepEqual(agyImportParameters(tampered, ' verified@example.test '), { account: 'verified@example.test', register_location: 'US', register_time: '2026-12-10', plan_start_time: '2026-12-10', plan_end_time: '2027-06-10', proxy_url: 'socks5://proxy.example:1080', remark: 'note' });
   assert.equal('proxy_url' in agyImportParameters(fresh, 'verified@example.test'), false);
 });
 
@@ -122,4 +123,11 @@ test('RT labels and safe provider errors follow both supported languages', () =>
     assert.equal(t('Import RT'), 'Import RT');
     assert.equal(t('Process next account'), 'Process next account');
   } finally { setLanguage(previous); }
+});
+
+test('RT registration dates are required, real dates, and on or before the plan start', () => {
+  const fresh = emptyAgyImportDraft(new Date('2026-12-09T16:00:00Z'));
+  for (const register_time of ['', '2026-02-30', '2026-12-11']) assert.ok(validateAgyImportDraft({ ...fresh, register_time }).register_time);
+  for (const register_time of ['2026-12-09', fresh.plan_start_time]) assert.deepEqual(validateAgyImportDraft({ ...fresh, register_time }), {});
+  assert.equal(agyImportParameters({ ...fresh, register_time: '2026-12-01' }, 'verified@example.test').register_time, '2026-12-01');
 });

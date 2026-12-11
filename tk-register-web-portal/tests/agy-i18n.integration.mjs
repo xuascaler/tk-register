@@ -110,6 +110,7 @@ try {
       const authorize = page.locator('#authorize-submit-panel');
       await choose('agy-authorize-plan', 'Pro'); await choose('agy-authorize-register_location', 'Japan');
       await page.locator('#agy-authorize-account').fill('entered@example.test');
+      await page.locator('#agy-authorize-register_time').fill('2026-12-01');
       await page.locator('#agy-authorize-plan_start_time').fill('2026-12-10');
       await page.locator('#agy-authorize-plan_end_time').fill('2027-01-10');
       await page.locator('#agy-authorize-remark').fill('Keep this draft');
@@ -179,6 +180,7 @@ try {
         await expect(page.locator('#agy-upload-plan-error')).toHaveText('请选择 Pro、Ultra 5x 或 Ultra 20x 套餐。');
       }, async () => { await expect(page.locator('#agy-upload-plan-error')).toHaveText('Choose Pro, Ultra 5x, or Ultra 20x.'); });
       await choose('agy-upload-plan', 'Ultra 5x'); await choose('agy-upload-register_location', 'Japan');
+      await page.locator('#agy-upload-register_time').fill('2026-12-01');
       await page.locator('#agy-upload-plan_start_time').fill('2026-12-10');
       await page.locator('#agy-upload-plan_end_time').fill('2027-01-10');
       await page.locator('#agy-upload-remark').fill('Independent upload draft');

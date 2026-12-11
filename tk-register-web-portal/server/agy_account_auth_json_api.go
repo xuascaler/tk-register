@@ -83,6 +83,10 @@ func decodeAGYAuthJSONAPIInput(reader io.Reader) (authJSONAPIInput, error) {
 }
 
 func agyAuthJSONProblem(err error) authJSONProblem {
+	var upstream *supplier.Error
+	if errors.As(err, &upstream) && upstream.Code == supplier.CodeAGYRegistrationDateRequired {
+		return authJSONProblem{400, "REGISTRATION_DATE_REQUIRED", "This AGY account has no registration date. Add register_time through Edit account before updating Auth JSON."}
+	}
 	var local *core.VendorError
 	if errors.As(err, &local) {
 		return authJSONProblem{local.Status, local.Code, local.Message}

@@ -61,6 +61,9 @@ func decodeAGYAccountEdit(reader io.Reader) (core.AGYAccountEditInput, error) {
 			dest = &input.Revision
 		case "plan":
 			dest = &input.Plan
+		case "register_time":
+			input.RegisterTime = new(string)
+			dest = input.RegisterTime
 		case "plan_start_time":
 			dest = &input.PlanStartTime
 		case "plan_end_time":
@@ -255,7 +258,7 @@ func (a *app) runAGYAccountEdit(w http.ResponseWriter, r *http.Request, user *co
 		}
 		return a.store.CheckAGYAccountEdit(checkCtx, target, op.Audit.ID)
 	}
-	edit := supplier.AGYAccountEdit{Plan: op.Values.Plan, PlanStartTime: op.Values.PlanStartTime, PlanEndTime: op.Values.PlanEndTime, RegisterLocation: op.Values.RegisterLocation, Remark: op.Values.Remark, AuthJSON: op.AuthJSON, ProxyURL: op.ProxyURL}
+	edit := supplier.AGYAccountEdit{Plan: op.Values.Plan, RegisterTime: op.Values.RegisterTime, PlanStartTime: op.Values.PlanStartTime, PlanEndTime: op.Values.PlanEndTime, RegisterLocation: op.Values.RegisterLocation, Remark: op.Values.Remark, AuthJSON: op.AuthJSON, ProxyURL: op.ProxyURL}
 	updateCtx, stopUpdate := context.WithTimeout(writeCtx, 35*time.Second)
 	info, updateErr := a.agyEditor().UpdateAGYAccount(updateCtx, username, password, selection, edit)
 	stopUpdate()

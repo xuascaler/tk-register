@@ -70,6 +70,7 @@ func TestAGYAuthJSONUpdatePreservesFreshMetadataAndOmitsProxy(t *testing.T) {
 			"provider": "agy", "model": "current-agy-model", "account_type": float64(2), "account_id": "account@example.com", "remark": "Current AGY remark — keep this",
 			"adc_config": "", "api_key": "", "region": "", "aws_region": "", "aws_project_id": "", "aws_auth_type": "arn", "proxy_type": "", "proxy_region": "",
 			"cpa_plan": "agy/ultra", "cpa_plan_start_time": "2026-12-01", "cpa_plan_end_time": "2027-01-01", "cpa_register_location": "US", "cpa_auth_json": agyUpdateTestJSON,
+			"cpa_register_time": "2020-01-01",
 		}
 		if len(payload) != len(want)+1 {
 			t.Fatal("AGY edit forwarded unrelated fields")
@@ -79,7 +80,7 @@ func TestAGYAuthJSONUpdatePreservesFreshMetadataAndOmitsProxy(t *testing.T) {
 				t.Errorf("AGY edit field %s did not preserve its expected value", key)
 			}
 		}
-		for _, key := range []string{"proxy_url", "cpa_proxy_url", "password", "auth_json", "cpa_register_time", "cpa_balance", "cpa_tags"} {
+		for _, key := range []string{"proxy_url", "cpa_proxy_url", "password", "auth_json", "cpa_balance", "cpa_tags"} {
 			if _, ok := payload[key]; ok {
 				t.Errorf("unexpected edit field %s", key)
 			}
@@ -285,6 +286,43 @@ func TestAGYAuthJSONReadIsBoundedAndReauthenticatesOnce(t *testing.T) {
 			if f.reads != 1 {
 				t.Fatal("AGY edit fell back to enumerating inventory")
 			}
+		})
+	}
+}
+
+func TestAGYAuthJSONLegacyRegistrationMissingDoesNotDispatchUpdate(t *testing.T) {
+	for _, kind := range []string{"absent", "empty", "null", "invalid", "wrong-type"} {
+		t.Run(kind, func(t *testing.T) {
+			row := agyEditableFixture(860077, "account@example.com")
+			config := row["auth_config"].(map[string]any)
+			want := CodeAGYRegistrationDateRequired
+			switch kind {
+			case "absent":
+				delete(config, "register_time")
+			case "empty":
+				config["register_time"] = ""
+			case "null":
+				config["register_time"] = nil
+			case "invalid":
+				config["register_time"] = "2026-02-30"
+				want = CodeContractMismatch
+			case "wrong-type":
+				config["register_time"] = 20261201
+				want = CodeContractMismatch
+			}
+			c, _ := agyAuthFixtureClient(t, oneRecord(row), func(*http.Request) (*http.Response, error) {
+				t.Fatal("missing or invalid registration date dispatched an upstream update")
+				return nil, nil
+			})
+			target := Target{Account: "account@example.com", RecordID: "860077", BeforeUpdate: func(context.Context, EditInfo) error {
+				t.Fatal("missing or invalid registration date reached the write guard")
+				return nil
+			}}
+			if _, err := c.CheckAGYAuthJSON(context.Background(), "supplier-user", "private-password-中文", target); err != nil {
+				t.Fatalf("legacy account lookup must still work: %v", err)
+			}
+			_, err := c.UpdateAGYAuthJSON(context.Background(), "supplier-user", "private-password-中文", target, json.RawMessage(agyUpdateTestJSON))
+			requireSupplierCode(t, err, want)
 		})
 	}
 }

@@ -15,9 +15,9 @@ import (
 // checks ownership, and holds the AGY mutation lease throughout the operation.
 // Nil credentials/proxy mean keep; a non-nil empty proxy explicitly removes it.
 type AGYAccountEdit struct {
-	Plan, PlanStartTime, PlanEndTime, RegisterLocation, Remark string
-	AuthJSON                                                   json.RawMessage
-	ProxyURL                                                   *string
+	Plan, PlanStartTime, PlanEndTime, RegisterTime, RegisterLocation, Remark string
+	AuthJSON                                                                 json.RawMessage
+	ProxyURL                                                                 *string
 }
 
 func agyAccountEditBody(target Target, edit AGYAccountEdit) (map[string]any, error) {
@@ -26,19 +26,20 @@ func agyAccountEditBody(target Target, edit AGYAccountEdit) (map[string]any, err
 		!strings.HasPrefix(edit.Plan, "agy/") || len(edit.Plan) > 64 || strings.TrimSpace(edit.RegisterLocation) == "" || len(edit.RegisterLocation) > 16 || len([]rune(edit.Remark)) > 2000 {
 		return nil, safeError(CodeContractMismatch)
 	}
-	for _, date := range []string{edit.PlanStartTime, edit.PlanEndTime} {
+	for _, date := range []string{edit.RegisterTime, edit.PlanStartTime, edit.PlanEndTime} {
 		if _, err := time.Parse("2006-01-02", date); err != nil {
 			return nil, safeError(CodeContractMismatch)
 		}
 	}
-	if edit.PlanEndTime <= edit.PlanStartTime {
+	if edit.RegisterTime > edit.PlanStartTime || edit.PlanEndTime <= edit.PlanStartTime {
 		return nil, safeError(CodeContractMismatch)
 	}
 	body := map[string]any{
 		"provider": "agy", "account_type": 2, "account_id": target.Account,
 		"cpa_plan": edit.Plan, "cpa_plan_start_time": edit.PlanStartTime,
 		"cpa_plan_end_time": edit.PlanEndTime, "cpa_register_location": edit.RegisterLocation,
-		"remark": edit.Remark,
+		"cpa_register_time": edit.RegisterTime,
+		"remark":            edit.Remark,
 	}
 	// Do not send unrelated provider fields, masked credentials, or blank auth.
 	// An absent cpa_proxy_url is the website's unchanged-proxy contract.

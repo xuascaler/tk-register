@@ -13,9 +13,13 @@ Authorize & submit and Upload Auth JSON forms. AGY also offers Import RT.
 - Offer Auto (default), Pro, Ultra 5x and Ultra 20x in the plan selector. Auto
   detects the account's plan during RT validation. Manual options use the user's
   selection without querying the plan; account credentials and email are still verified.
-  Require a registration location. New RT drafts default to today
-  in Asia/Shanghai and six calendar months later, clamping to the last day of the
-  target month. Both dates remain editable.
+  Require a registration location and registration date (`register_time`). New
+  RT drafts default registration and plan start dates to today in Asia/Shanghai,
+  and the plan end date to six calendar months later, clamping to the last day
+  of the target month. All dates remain editable and must satisfy
+  `register_time <= plan_start_time < plan_end_time`. Google RT verification
+  does not retrieve the account registration date; users must confirm the date.
+  The review and result include registration date.
 - Optional proxy and remark apply to the account. A proxy or plan selection
   change requires going back and validating again with a new flow. The review
   and result show either Detected plan or Selected plan, with the final value.
@@ -30,7 +34,7 @@ Authorize & submit and Upload Auth JSON forms. AGY also offers Import RT.
   become a paid plan or a ready submission.
 - Leaving and re-entering Import RT starts a new draft. Process next account also
   clears the prior input, credentials, validation and submission results, and
-  resets the plan selection to Auto.
+  resets the plan selection to Auto and registration date to today in Asia/Shanghai.
 - The verified account has a flow and stable submission request key. Accepted
   submissions are never resent; uncertain outcomes must be checked in submission
   history. Use Process next account to start another import.
@@ -60,7 +64,8 @@ bound to the current user, login version, provider and vendor for 30 minutes.
 Neither provider response bodies nor credential values are included in errors.
 
 The browser submits `credential_flow_id`, `client_request_key`, and ordinary
-account details through the existing `POST /tk-register/api/agy/submissions`.
+account details, including required `register_time`, through the existing
+`POST /tk-register/api/agy/submissions`.
 The server supplies the bound Auth JSON, proxy and final plan; clients cannot
 override these at submission time. Manual selections are stored in the encrypted
 flow's `SelectedPlan`; Auto uses `DetectedPlan`. Existing flows with a supported

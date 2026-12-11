@@ -48,7 +48,7 @@ try {
         detailReads++;
         return ok({ account: currentAccount(), snapshots: [], snapshot_count: 0, snapshot_page: 1, snapshot_page_size: 50, trend: { cost_total_usd: [], input_tokens_total: [], output_tokens_total: [] }, trend_reduced: false, interval_seconds: 300, timezone: 'Asia/Shanghai' });
       }
-      if (path === '/agy/accounts/8/edit' && method === 'GET') return ok({ account: original.account, revision: `revision-${writes.length}`, plan: currentAccount().plan, register_location: 'US', plan_start_time: '2026-12-11', plan_end_time: '2027-06-11', remark: writes.at(-1)?.remark || '', credentials_editable: true, credentials_reason: '', has_auth_json: true, has_proxy: false, proxy_url_masked: '' });
+      if (path === '/agy/accounts/8/edit' && method === 'GET') return ok({ account: original.account, revision: `revision-${writes.length}`, plan: currentAccount().plan, register_location: 'US', register_time: writes.find(write => write.register_time)?.register_time, plan_start_time: '2026-12-11', plan_end_time: '2027-06-11', remark: writes.at(-1)?.remark || '', credentials_editable: true, credentials_reason: '', has_auth_json: true, has_proxy: false, proxy_url_masked: '' });
       if (path === '/agy/accounts/8/edit' && method === 'POST') {
         writes.push(req.postDataJSON());
         return ok({ updated: true, audit_id: String(writes.length), sync_job_id: writes.length === 1 ? '40' : null, local_saved: writes.length === 1, refresh_status: writes.length === 1 ? 'queued' : 'unconfirmed', refresh_message: writes.length === 1 ? 'Account edited. Sync is queued; account status and plan will update after synchronization.' : 'The supplier accepted the edit, but its local sync task could not be confirmed. Reload the account before trying again; do not automatically resend the edit.', updated_at: timestamp, account: currentAccount() });
@@ -61,6 +61,9 @@ try {
     await page.getByRole('button', { name: label('Edit account'), exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
+    await expect(dialog.locator('input[id$="-registration"]')).toHaveValue('');
+    await expect(dialog.locator('input[id$="-registration"]')).toBeEditable();
+    await dialog.locator('input[id$="-registration"]').fill('2026-12-01');
     await dialog.locator('select[id$="-plan"]').selectOption('agy/ultra-5x');
     await dialog.locator('.agy-edit-remark').fill('Edited profile');
     await dialog.getByRole('button', { name: label('Save changes'), exact: true }).click();
@@ -70,6 +73,7 @@ try {
     await expect(page.getByText(language === 'zh-CN' ? '账号编辑成功，同步已排队。账号状态和套餐将在同步后更新。' : 'Account edited. Sync is queued; account status and plan will update after synchronization.', { exact: true })).toBeVisible();
     assert.equal(writes.length, 1);
     assert.equal(writes[0].plan, 'agy/ultra-5x');
+    assert.equal(writes[0].register_time, '2026-12-01');
     assert.equal('auth_json' in writes[0] || 'proxy_url' in writes[0], false);
     await page.clock.runFor(10_100);
     await expect.poll(() => detailReads).toBe(3);
@@ -80,12 +84,15 @@ try {
     assert.equal(writes.length, 1, 'Background refresh must never repeat an edit or create another sync');
     await page.getByRole('button', { name: label('Edit account'), exact: true }).click();
     await expect(dialog.locator('select[id$="-plan"]')).toHaveValue('agy/ultra-5x');
+    await expect(dialog.locator('input[id$="-registration"]')).toHaveValue('2026-12-01');
+    await expect(dialog.locator('input[id$="-registration"]')).not.toBeEditable();
     await dialog.locator('.agy-edit-remark').fill('Second edit with uncertain local persistence');
     await dialog.getByRole('button', { name: label('Save changes'), exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect.poll(() => detailReads).toBe(5);
     await expect(page.getByText(language === 'zh-CN' ? '上游已接受编辑，但暂时无法确认本地同步任务。请重新加载账号并核查，不要自动重复提交编辑。' : 'The supplier accepted the edit, but its local sync task could not be confirmed. Reload the account before trying again; do not automatically resend the edit.', { exact: true })).toBeVisible();
     await page.clock.runFor(30_000);
+    assert.equal('register_time' in writes[1], false, 'An existing registration date must be preserved by the backend');
     assert.equal(writes.length, 2, 'A confirmed upstream edit with uncertain local save must not be replayed');
     assert.equal(detailReads, 5, 'An unconfirmed local job must not be presented as queued or continue the old polling cycle');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2));

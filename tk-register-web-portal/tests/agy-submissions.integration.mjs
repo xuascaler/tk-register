@@ -23,7 +23,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const auth = { auth_method: 'consumer', id_token_email: 'agy@example.test', token: { access_token: 'fixture-access', refresh_token: 'fixture-refresh', expiry: '2027-12-10T00:00:00Z' }, extra: { preserve: true } };
 const vendor = { id: '1', name: 'TK Register 0', enabled: true, configured: true, timezone: 'Asia/Shanghai', protocols: [{ id: '1', version_id: '1', code: 'submit_account', name: 'Submit account', operation: 'push', version: 1 }] };
 const submission = { id: '12', account: auth.id_token_email, plan: 'agy/pro', vendor_id: '1', vendor_name: vendor.name, remote_id: '12345', remote_alias: 'agy-fixture', status: 'accepted', created_at: '2026-12-10T01:00:00Z', user_email: 'member@example.test', account_source: { id: 'myself', label: 'myself' } };
-const detail = { submission, executions: [{ id: '20', status: 'succeeded', http_status: 200, request_id: 'test-request' }] };
+const detail = { submission: { ...submission, parameters: { register_time: '2026-12-01', plan_start_time: '2026-12-10', plan_end_time: '2027-01-10' } }, executions: [{ id: '20', status: 'succeeded', http_status: 200, request_id: 'test-request' }] };
 let browser;
 const passed = [];
 try {
@@ -76,10 +76,13 @@ try {
       await expect(page.locator('#authorize-submit-panel').getByText('AGY platform settings are unavailable.', { exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Generate authorization link', exact: true })).toHaveCount(0);
     } else {
+      const today = await page.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()));
+      await expect(page.locator('#agy-authorize-register_time')).toHaveValue(today);
       await choose('agy-authorize-plan', 'Ultra 20x');
       await page.getByRole('tab', { name: 'Upload Auth JSON', exact: true }).click();
       await expect(page.locator('#submit-organization')).toHaveText('AGY');
       await expect(page.locator('#agy-upload-account')).toBeVisible();
+      await expect(page.locator('#agy-upload-register_time')).toHaveValue(today);
       await expect(page.getByLabel('Account password', { exact: true })).toHaveCount(0);
       await page.getByRole('tab', { name: 'Authorize & submit', exact: true }).click();
       await expect(page.locator('#agy-authorize-plan')).toHaveText('Ultra 20x');
@@ -89,6 +92,7 @@ try {
       await panel.getByRole('button', { name: mode === 'upload' ? 'Submit account' : 'Generate authorization link', exact: true }).click();
       assert.equal(calls.filter(call => ['/agy/submissions', '/agy/credential-flows'].includes(call.path) && call.method === 'POST').length, 0);
       await choose(`agy-${mode}-plan`, 'Pro'); await choose(`agy-${mode}-register_location`, 'Japan');
+      await page.locator(`#agy-${mode}-register_time`).fill('2026-12-01');
       await page.locator(`#agy-${mode}-plan_start_time`).fill('2026-12-10'); await page.locator(`#agy-${mode}-plan_end_time`).fill('2027-01-10');
       if (mode === 'upload') {
         await panel.locator('input[type=file]').setInputFiles({ name: 'agy-auth.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(auth)) });
@@ -120,10 +124,12 @@ try {
       else await expect(panel.getByText('agy-fixture', { exact: true })).toBeVisible();
       const submits = calls.filter(call => call.path === '/agy/submissions' && call.method === 'POST'); assert.equal(submits.length, 1);
       const body = submits[0].body; assert.equal(body.parameters.account, auth.id_token_email);
-      for (const field of ['password', 'register_time', 'payment_method']) assert.equal(field in body.parameters, false);
+      assert.equal(body.parameters.register_time, '2026-12-01');
+      for (const field of ['password', 'payment_method']) assert.equal(field in body.parameters, false);
       if (mode === 'authorize') { assert.equal(body.credential_flow_id, 'agy-mock-flow'); assert.equal('auth_json' in body.parameters, false); } else assert.equal(body.parameters.auth_json, JSON.stringify(auth));
       await panel.getByRole('button', { name: 'View submission', exact: true }).click(); await expect(page).toHaveURL(/submissions\/12\?organization=agy/);
-      await expect(page.locator('.agy-submission-detail')).toBeVisible(); await expect(page.getByRole('button', { name: /Sync|Query metrics|Query bills/ })).toHaveCount(0);
+      await expect(page.locator('.agy-submission-detail')).toBeVisible();
+      await expect(page.locator('.agy-detail-grid > div').filter({ has: page.getByText('Registration date', { exact: true }) }).locator('dd')).toHaveText('2026-12-01'); await expect(page.getByRole('button', { name: /Sync|Query metrics|Query bills/ })).toHaveCount(0);
       await page.getByRole('button', { name: 'AGY submission history', exact: true }).click(); await expect(page.locator('#history-organization')).toHaveText('AGY');
       await expect(page.locator('.agy-history')).toBeVisible(); await choose('history-organization', 'Claude'); await expect(page.locator('#history-status')).toBeVisible();
       await page.goto(`${origin}/tk-register/#/account-pool/submissions?organization=agy`); await expect(page.locator('#admin-history-organization')).toHaveText('AGY');

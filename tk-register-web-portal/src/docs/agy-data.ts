@@ -15,7 +15,8 @@ export const agySubmissionFields: FieldDefinition[] = [
   { name: 'account', type: 'string', required: true, description: 'The Google account email, at most 254 UTF-8 bytes. TK trims and lowercases it; it must match auth_json.id_token_email after normalization. This is not the TK login email.' },
   { name: 'auth_json', type: 'object | string', required: true, description: 'The complete AGY authentication object, or a string containing its JSON. Maximum 1 MiB. The required fields are listed below; additional authentication fields are preserved.' },
   { name: 'register_location', type: 'string', required: true, description: 'Supported country code: US, VN, SG, GB, MY, DE, ID, HK, ZA, PH, CA, KR, FR, JP, TW, PT, AU, IT, NL, BR, NZ, PK, IN, ES, DK, NP, IL, EG, FI, AE, PE, KH, KE, GE, TH, MX, LT, IE, or NG.' },
-  { name: 'plan_start_time', type: 'string', required: true, description: 'AGY plan start date in YYYY-MM-DD format, strictly before plan_end_time.' },
+  { name: 'register_time', type: 'string', required: true, description: 'Registration date in YYYY-MM-DD format, on or before plan_start_time. Required for every submission; API callers must supply it explicitly. Web forms default to today in Asia/Shanghai.' },
+  { name: 'plan_start_time', type: 'string', required: true, description: 'AGY plan start date in YYYY-MM-DD format, on or after register_time and strictly before plan_end_time.' },
   { name: 'plan_end_time', type: 'string', required: true, description: 'AGY plan end date in YYYY-MM-DD format, strictly after plan_start_time.' },
 ];
 
@@ -49,7 +50,7 @@ export const agySubmissionResponseFields: FieldDefinition[] = [
 
 export const agySubmissionErrors: ErrorDefinition[] = [
   { status: '400', code: 'INVALID_REQUEST', description: 'The AGY body is not one valid JSON object, exceeds 3 MiB, or the URL contains query parameters. An oversized request currently returns 400, not 413.' },
-  { status: '400', code: 'INVALID_PARAMETERS', description: 'An AGY field is missing, invalid, or unsupported, or auth_json exceeds 1 MiB. Do not send username, password, register_time, vendor_id, or client_request_key.' },
+  { status: '400', code: 'INVALID_PARAMETERS', description: 'An AGY field is missing, invalid, or unsupported, or auth_json exceeds 1 MiB. register_time is required and must not be after plan_start_time. Do not send username, password, vendor_id, or client_request_key.' },
   { status: '401', code: 'INVALID_API_TOKEN', description: 'An active TK Bearer token is required. The token may be missing, invalid, revoked, or expired, or its owner may be unable to authenticate.' },
   { status: '403', code: 'INSUFFICIENT_SCOPE', description: 'The token lacks agy:submit. Older tokens are not upgraded automatically; rotate the token in Account settings and replace the old token in all integrations.' },
   { status: '405', code: 'METHOD_NOT_ALLOWED', description: 'The AGY submission endpoint accepts POST only. Check the Allow header.' },
@@ -78,6 +79,7 @@ export const sampleAGYSubmission = {
     },
   },
   register_location: 'US',
+  register_time: '2026-12-01',
   plan_start_time: '2026-12-01',
   plan_end_time: '2027-01-01',
   proxy_url: 'socks5://user:password@proxy.example.com:1080',

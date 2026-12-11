@@ -247,7 +247,7 @@ function AGYAuthJSONUpdateParameters({ onNavigate }: Navigation) {
     </details>
     <section className='api-docs-content-block'><h3>{t('Account eligibility and preserved settings')}</h3>
       <p>{t('The supplier account must be unlocked. When it has a positive platform account ID, its current supplier status must be ban, offline, or login_failed. Other states, including bound_failed with a platform ID, cannot be edited. An account without a positive platform ID can be eligible.')}</p>
-      <p>{t('The server reads the current supplier record immediately before updating credentials. It preserves the plan, plan dates, registration location, and notes from that read. It omits cpa_proxy_url so the existing proxy is retained; no proxy audit is appended. Do not send these settings in the TK request.')}</p>
+      <p>{t('The server reads the current supplier record immediately before updating credentials. It preserves the registration date, plan, plan dates, registration location, and notes from that read. If the registration date is missing, add the actual date through Edit account first. It omits cpa_proxy_url so the existing proxy is retained; no proxy audit is appended. Do not send these settings in the TK request.')}</p>
       <p>{t('This is a read-then-write operation. Concurrent changes made directly on the supplier website cannot be protected by TK’s local account lock.')}</p>
       <AGYAuthJSONTokenPermissions />
     </section>
@@ -298,7 +298,7 @@ function AGYParameters({ onNavigate }: Navigation) {
     <section className='api-docs-content-block'><h3>{t('JSON body')}</h3>
       <p>{t('Send one JSON object with Content-Type: application/json. The request body must be 3 MiB or smaller. Do not add query parameters.')}</p>
       <FieldTable fields={agySubmissionFields} label={t('Required AGY submission fields')} />
-      <p>{t('The account belongs to the token owner, including when the owner is an administrator. Do not send username, user_id, password, register_time, or other unsupported top-level fields.')}</p>
+      <p>{t('The account belongs to the token owner, including when the owner is an administrator. Supply register_time explicitly. Do not send username, user_id, password, or other unsupported top-level fields.')}</p>
       <p>{t('The server generates a request identifier for every API call. Idempotency-Key is not required and is ignored if supplied.')}</p>
     </section>
     <details className='api-docs-disclosure'><summary>{t('Auth JSON field requirements')} <span>auth_json</span></summary>

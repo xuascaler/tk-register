@@ -53,7 +53,7 @@ func agyTestAuth() map[string]any {
 }
 
 func agyTestParameters() map[string]any {
-	return map[string]any{"account": "agy-account@example.com", "plan": "agy/pro", "register_location": "VN", "plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01", "auth_json": agyTestAuth()}
+	return map[string]any{"account": "agy-account@example.com", "plan": "agy/pro", "register_location": "VN", "register_time": "2026-11-30", "plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01", "auth_json": agyTestAuth()}
 }
 
 func agyTestDetail(t *testing.T, w *httptest.ResponseRecorder) core.AGYSubmissionDetail {

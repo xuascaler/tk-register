@@ -8,7 +8,7 @@ export const agyDocsDataMessages: Record<string, string> = {
   'The Google account email, at most 254 UTF-8 bytes. TK trims and lowercases it; it must match auth_json.id_token_email after normalization. This is not the TK login email.': 'Google 账号邮箱，最多 254 个 UTF-8 字节。TK 会去除首尾空白并转为小写；规范化后必须与 auth_json.id_token_email 一致。这里不是 TK 登录邮箱。',
   'The complete AGY authentication object, or a string containing its JSON. Maximum 1 MiB. The required fields are listed below; additional authentication fields are preserved.': '完整的 AGY 身份验证对象，或包含该对象 JSON 的字符串。最大 1 MiB。必填字段见下表；其他身份验证字段会保留。',
   'Supported country code: US, VN, SG, GB, MY, DE, ID, HK, ZA, PH, CA, KR, FR, JP, TW, PT, AU, IT, NL, BR, NZ, PK, IN, ES, DK, NP, IL, EG, FI, AE, PE, KH, KE, GE, TH, MX, LT, IE, or NG.': '支持的国家或地区代码：US、VN、SG、GB、MY、DE、ID、HK、ZA、PH、CA、KR、FR、JP、TW、PT、AU、IT、NL、BR、NZ、PK、IN、ES、DK、NP、IL、EG、FI、AE、PE、KH、KE、GE、TH、MX、LT、IE 或 NG。',
-  'AGY plan start date in YYYY-MM-DD format, strictly before plan_end_time.': 'AGY 套餐开始日期，格式为 YYYY-MM-DD，必须早于 plan_end_time。',
+  'AGY plan start date in YYYY-MM-DD format, on or after register_time and strictly before plan_end_time.': 'AGY 套餐开始日期，格式为 YYYY-MM-DD，不能早于 register_time，且必须早于 plan_end_time。',
   'AGY plan end date in YYYY-MM-DD format, strictly after plan_start_time.': 'AGY 套餐结束日期，格式为 YYYY-MM-DD，必须晚于 plan_start_time。',
   'Optional top-level proxy URL, at most 4,096 UTF-8 bytes. Supports http://, https://, socks5://, and socks5h:// with a host; no query, fragment, or path other than /. Omit it or send an empty string to connect directly.': '可选的顶层代理 URL，最多 4,096 个 UTF-8 字节。支持包含主机名的 http://、https://、socks5:// 和 socks5h://；不允许查询参数、片段或 / 以外的路径。省略或传空字符串则直接连接。',
   'Optional AGY account notes, at most 2,000 UTF-8 bytes.': '可选的 AGY 账号备注，最多 2,000 个 UTF-8 字节。',
@@ -30,7 +30,7 @@ export const agyDocsDataMessages: Record<string, string> = {
   'The saved execution error code, such as UPSTREAM_REJECTED or UPSTREAM_TIMEOUT. An accepted execution has an empty string; a pending execution may have null.': '保存的执行错误码，例如 UPSTREAM_REJECTED 或 UPSTREAM_TIMEOUT。已受理的执行为空字符串；尚未完成的执行可能为 null。',
   'A safe explanation of the execution result. Use status and error_code for program logic, not this message.': '不含敏感内容的执行结果说明。程序判断应使用 status 和 error_code，不应依赖此文案。',
   'The AGY body is not one valid JSON object, exceeds 3 MiB, or the URL contains query parameters. An oversized request currently returns 400, not 413.': 'AGY 请求体不是单个有效 JSON 对象、超过 3 MiB，或 URL 包含查询参数。目前请求超限返回 400，而不是 413。',
-  'An AGY field is missing, invalid, or unsupported, or auth_json exceeds 1 MiB. Do not send username, password, register_time, vendor_id, or client_request_key.': 'AGY 字段缺失、无效或不受支持，或 auth_json 超过 1 MiB。请勿发送 username、password、register_time、vendor_id 或 client_request_key。',
+  'An AGY field is missing, invalid, or unsupported, or auth_json exceeds 1 MiB. register_time is required and must not be after plan_start_time. Do not send username, password, vendor_id, or client_request_key.': 'AGY 字段缺失、无效或不受支持，或 auth_json 超过 1 MiB。register_time 必填，且不能晚于 plan_start_time。请勿发送 username、password、vendor_id 或 client_request_key。',
   'An active TK Bearer token is required. The token may be missing, invalid, revoked, or expired, or its owner may be unable to authenticate.': '需要有效的 TK Bearer 令牌。令牌可能缺失、无效、已撤销或已过期，也可能是所属用户无法通过身份验证。',
   'The token lacks agy:submit. Older tokens are not upgraded automatically; rotate the token in Account settings and replace the old token in all integrations.': '令牌缺少 agy:submit 权限。旧令牌不会自动升级；请在账户设置中轮换令牌，并替换所有集成使用的旧令牌。',
   'The AGY submission endpoint accepts POST only. Check the Allow header.': 'AGY 提交接口仅接受 POST。请检查 Allow 响应头。',
@@ -47,4 +47,5 @@ export const agyDocsDataMessages: Record<string, string> = {
   'The vendor accepted the AGY account. Acceptance does not confirm that it is active.': '供应商已受理此 AGY 账号，但尚不能确认账号处于使用中状态。',
   'The vendor rejected the AGY submission. Check the account parameters and vendor permission.': '供应商拒绝了此次 AGY 提交，请检查账号参数及供应商权限。',
   'The AGY submission timed out and its result is unconfirmed. Do not resubmit.': 'AGY 提交超时，结果尚未确认，请勿重复提交。',
+  "Registration date in YYYY-MM-DD format, on or before plan_start_time. Required for every submission; API callers must supply it explicitly. Web forms default to today in Asia/Shanghai.": "注册日期，格式为 YYYY-MM-DD，不能晚于 plan_start_time。每次提交都必填；API 调用方必须明确提供。网页表单默认使用北京时间当天。",
 };

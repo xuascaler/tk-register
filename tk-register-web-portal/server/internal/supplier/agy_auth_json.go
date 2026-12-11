@@ -13,6 +13,8 @@ import (
 
 const maxAGYAuthJSONBytes = 1 << 20
 
+const CodeAGYRegistrationDateRequired = "supplier_agy_registration_date_required"
+
 // CheckAGYAuthJSON reads the AGY website's current identity and editability.
 // It never invokes Target.BeforeUpdate or returns the existing credentials.
 func (c *Client) CheckAGYAuthJSON(ctx context.Context, username, password string, target Target) (EditInfo, error) {
@@ -180,12 +182,27 @@ func (r *editRecord) checkAGYAuthJSONEligibility() error {
 }
 
 func (r editRecord) agyAuthJSONUpdateBody(authJSON json.RawMessage) (map[string]any, error) {
+	// Legacy accounts may predate the supplier's required registration date.
+	// Never invent one from the current date, plan dates or creation timestamp.
+	var registrationDate string
+	if raw, exists := r.config["register_time"]; exists && string(raw) != "null" {
+		if common.Unmarshal(raw, &registrationDate) != nil {
+			return nil, safeError(CodeContractMismatch)
+		}
+	}
+	if strings.TrimSpace(registrationDate) == "" {
+		return nil, &Error{Code: CodeAGYRegistrationDateRequired, Message: "This AGY account has no registration date. Add register_time through Edit account before updating Auth JSON.", RequestNotSent: true}
+	}
+	if _, err := time.Parse("2006-01-02", registrationDate); err != nil {
+		return nil, safeError(CodeContractMismatch)
+	}
 	body := map[string]any{
 		"provider": "agy", "model": r.Model, "account_type": 2,
 		"account_id": r.info.Account, "remark": r.Remark,
 		"adc_config": "", "api_key": "", "region": "", "aws_region": "",
 		"aws_project_id": "", "aws_auth_type": "arn", "proxy_type": "", "proxy_region": "",
-		"cpa_auth_json": strings.TrimSpace(string(authJSON)),
+		"cpa_auth_json":     strings.TrimSpace(string(authJSON)),
+		"cpa_register_time": registrationDate,
 	}
 	for _, key := range []string{"plan", "plan_start_time", "plan_end_time", "register_location"} {
 		var value string
@@ -195,6 +212,7 @@ func (r editRecord) agyAuthJSONUpdateBody(authJSON json.RawMessage) (map[string]
 		body["cpa_"+key] = value
 	}
 	// AGY's edit form omits an unchanged proxy. Never write back a masked proxy
-	// or empty cpa_proxy_url, and never include Claude-only registration fields.
+	// or empty cpa_proxy_url. The registration date is preserved from the fresh
+	// upstream metadata, just like the other AGY account fields.
 	return body, nil
 }

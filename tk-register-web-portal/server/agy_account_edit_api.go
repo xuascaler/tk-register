@@ -54,6 +54,9 @@ func decodeAGYAccountEditAPIInput(reader io.Reader) (agyAccountEditAPIInput, err
 		case "plan":
 			input.Patch.Plan = new(string)
 			dest = input.Patch.Plan
+		case "register_time":
+			input.Patch.RegisterTime = new(string)
+			dest = input.Patch.RegisterTime
 		case "plan_start_time":
 			input.Patch.PlanStartTime = new(string)
 			dest = input.Patch.PlanStartTime
@@ -85,7 +88,7 @@ func decodeAGYAccountEditAPIInput(reader io.Reader) (agyAccountEditAPIInput, err
 		if dest != nil && json.Unmarshal(raw, dest) != nil {
 			return input, invalid
 		}
-		if name == "plan" || name == "plan_start_time" || name == "plan_end_time" {
+		if name == "plan" || name == "register_time" || name == "plan_start_time" || name == "plan_end_time" {
 			if strings.TrimSpace(*dest) == "" {
 				return input, invalid
 			}

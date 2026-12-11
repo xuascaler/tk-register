@@ -7,7 +7,7 @@ import { setLanguage, t } from '../src/i18n/index.ts';
 
 const form: AgyAccountEditForm = {
   account: 'edit@example.com', revision: 'revision-1', plan: 'agy/pro', register_location: 'US',
-  plan_start_time: '2026-12-11', plan_end_time: '2027-06-11', remark: 'Existing note',
+  register_time: '2026-12-01', plan_start_time: '2026-12-11', plan_end_time: '2027-06-11', remark: 'Existing note',
   credentials_editable: true, credentials_reason: '', has_auth_json: true, has_proxy: true,
   proxy_url_masked: 'http://***:***@proxy.example.com:8080',
 };
@@ -96,4 +96,26 @@ test('AGY edit UI supports Chinese and English through the existing translation 
     for (const [english, chinese] of Object.entries(agyAccountEditMessages)) assert.equal(t(english), chinese);
     setLanguage('en-US'); assert.equal(t('Edit account'), 'Edit account');
   } finally { setLanguage('en-US'); }
+});
+
+test('AGY legacy edit metadata remains readable and accepts an actual registration date without defaulting it', () => {
+  for (const register_time of [undefined, null, '']) {
+    const legacy = readAgyAccountEditForm({ ...form, register_time }, form.account);
+    const draft = agyAccountEditDraft(legacy);
+    assert.equal(legacy.register_time, '');
+    assert.equal(draft.register_time, '');
+    assert.deepEqual(agyAccountEditChanges(legacy, draft), []);
+    assert.throws(() => agyAccountEditInput(legacy, { ...draft, remark: 'Edited' }), /actual registration date/);
+    const filled = { ...draft, register_time: '2026-12-01' };
+    assert.equal(agyAccountEditInput(legacy, filled).register_time, '2026-12-01');
+    assert.deepEqual(agyAccountEditChanges(legacy, filled), ['Registration date']);
+    assert.throws(() => agyAccountEditInput(legacy, { ...draft, register_time: '2026-12-12' }), /on or before/);
+    assert.throws(() => agyAccountEditInput(legacy, { ...draft, register_time: '2026-02-30' }), /valid date/);
+  }
+  assert.throws(() => readAgyAccountEditForm({ ...form, register_time: 12 }, form.account));
+  const draft = agyAccountEditDraft(form);
+  assert.equal(draft.register_time, '2026-12-01');
+  assert.equal('register_time' in agyAccountEditInput(form, { ...draft, remark: 'Edited' }), false);
+  assert.throws(() => agyAccountEditInput(form, { ...draft, register_time: '2026-12-02' }), /cannot be changed/);
+  assert.throws(() => agyAccountEditInput(form, { ...draft, plan_start_time: '2026-11-30' }), /on or before/);
 });

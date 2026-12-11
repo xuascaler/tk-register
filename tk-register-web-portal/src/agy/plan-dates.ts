@@ -5,5 +5,6 @@ export function agyPlanDates(now = new Date()) {
   const end = new Date(Date.UTC(year, month - 1 + 6, 1));
   const lastDay = new Date(Date.UTC(end.getUTCFullYear(), end.getUTCMonth() + 1, 0)).getUTCDate();
   end.setUTCDate(Math.min(day, lastDay));
-  return { plan_start_time: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`, plan_end_time: end.toISOString().slice(0, 10) };
+  const today = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return { register_time: today, plan_start_time: today, plan_end_time: end.toISOString().slice(0, 10) };
 }

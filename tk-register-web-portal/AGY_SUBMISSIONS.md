@@ -10,24 +10,36 @@ billing remain unavailable for AGY.
 
 ## Upstream contract
 
-The authenticated supplier portal documentation was checked on 2026-12-10:
+The authenticated supplier portal documentation was checked on 2026-12-11:
 `POST /supplier-account/api/openapi/agy/accounts`.
 
 Required parameters are `plan`, `account`, `auth_json`, `register_location`,
-`plan_start_time` and `plan_end_time`. New submissions accept `agy/pro`,
+`register_time`, `plan_start_time` and `plan_end_time`. New submissions accept `agy/pro`,
 `agy/ultra-5x` and `agy/ultra-20x`, matching the current supplier portal options.
 The former `agy/ultra` value is not accepted for new submissions. Historical
 submission and account records retain their original plan; no migration is applied.
 Registration location uses AGY's separate country list. Dates use `YYYY-MM-DD`,
-and the end must be after the start. Optional fields are `proxy_url` and `remark`.
-The account must match `auth_json.id_token_email`. No Claude password,
-registration date, device or payment fields are sent.
+with `register_time <= plan_start_time < plan_end_time`. The supplier records
+registration dates at 00:00:00 on the supplied date; TK sends the date string
+without converting it to a UTC timestamp. Optional fields are `proxy_url` and
+`remark`. The account must match `auth_json.id_token_email`. No Claude password,
+device or payment fields are sent.
+
+All three AGY web forms default the registration date and plan start date to
+today in Asia/Shanghai, and the plan end date to six calendar months later.
+Registration date remains editable. Re-entering a form or processing the next
+account resets its registration date to today. Public API callers must explicitly
+supply `register_time`; the API never invents it from today or the plan dates.
+The saved submission parameters and execution request retain the date.
+Member/admin submission details show it; legacy records without it remain
+readable and display an em dash. Historical submissions are not backfilled.
 
 ```json
 {
   "plan": "agy/pro",
   "account": "user@example.com",
   "register_location": "US",
+  "register_time": "2026-12-10",
   "plan_start_time": "2026-12-10",
   "plan_end_time": "2027-01-10",
   "auth_json": {

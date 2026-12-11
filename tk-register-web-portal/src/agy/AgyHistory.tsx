@@ -7,6 +7,7 @@ import Select from '../submissions/Select';
 import SourceFilter from '../members/SourceFilter';
 import { useMemberScope } from '../members/MemberScope';
 import type { AgySubmissionDetail, AgySubmissionPage } from './types';
+import { validAgyDate } from './validation';
 import './agy.css';
 
 function timestamp(value?: string | null) {
@@ -129,6 +130,10 @@ export function AgySubmissionDetails({ id, admin = false, onBack, backLabel }: {
           <div><dt>{t('Credential source')}</dt><dd>{item.credential_source === 'refresh_token' ? t('Refresh token import') : item.credential_source === 'oauth' ? t('OAuth authorization') : item.credential_source === 'json' ? 'Auth JSON' : t('Not returned')}</dd></div>
           <div><dt>{t('Return ID')}</dt><dd>{item.remote_id || t('Not returned')}</dd></div>
           <div><dt>{t('Alias')}</dt><dd>{item.remote_alias || t('Not returned')}</dd></div>
+          {(['register_time', 'plan_start_time', 'plan_end_time'] as const).map(key => {
+            const value = item.parameters?.[key];
+            return <div key={key}><dt>{t(key === 'register_time' ? 'Registration date' : key === 'plan_start_time' ? 'Plan start date' : 'Plan end date')}</dt><dd>{typeof value === 'string' && validAgyDate(value) ? value : '—'}</dd></div>;
+          })}
           <div><dt>{t('Submitted')}</dt><dd>{timestamp(item.created_at)}</dd></div>
           <div><dt>{t('Last updated')}</dt><dd>{timestamp(item.updated_at)}</dd></div>
           {admin && <div><dt>{t('Submitted by')}</dt><dd>{item.user_email || item.user?.email || '—'}</dd></div>}

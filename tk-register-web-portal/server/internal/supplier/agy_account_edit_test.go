@@ -12,7 +12,7 @@ import (
 )
 
 func agyEditTestValues() AGYAccountEdit {
-	return AGYAccountEdit{Plan: "agy/ultra-5x", PlanStartTime: "2026-12-11", PlanEndTime: "2027-06-11", RegisterLocation: "US", Remark: "changed remark"}
+	return AGYAccountEdit{Plan: "agy/ultra-5x", RegisterTime: "2026-12-01", PlanStartTime: "2026-12-11", PlanEndTime: "2027-06-11", RegisterLocation: "US", Remark: "changed remark"}
 }
 
 func TestAGYAccountEditUsesLocalValuesWithoutAccountRead(t *testing.T) {
@@ -44,7 +44,7 @@ func TestAGYAccountEditUsesLocalValuesWithoutAccountRead(t *testing.T) {
 				if json.Unmarshal(raw, &body) != nil {
 					t.Fatal("invalid edit payload")
 				}
-				want := map[string]any{"provider": "agy", "account_type": float64(2), "account_id": "account@example.com", "cpa_plan": edit.Plan, "cpa_plan_start_time": edit.PlanStartTime, "cpa_plan_end_time": edit.PlanEndTime, "cpa_register_location": edit.RegisterLocation, "remark": edit.Remark}
+				want := map[string]any{"provider": "agy", "account_type": float64(2), "account_id": "account@example.com", "cpa_plan": edit.Plan, "cpa_register_time": edit.RegisterTime, "cpa_plan_start_time": edit.PlanStartTime, "cpa_plan_end_time": edit.PlanEndTime, "cpa_register_location": edit.RegisterLocation, "remark": edit.Remark}
 				if mode != "keep" {
 					want["cpa_proxy_url"] = *edit.ProxyURL
 					want["cpa_auth_json"] = agyUpdateTestJSON
@@ -74,7 +74,7 @@ func TestAGYAccountEditInvalidLocalContractNeverContactsSupplier(t *testing.T) {
 		t.Fatal("invalid edit reached upstream")
 		return nil, nil
 	})}
-	for _, kind := range []string{"missing-id", "invalid-id", "wrong-provider", "dates", "masked-proxy", "invalid-auth", "no-guard"} {
+	for _, kind := range []string{"missing-id", "invalid-id", "wrong-provider", "dates", "missing-registration", "invalid-registration", "late-registration", "masked-proxy", "invalid-auth", "no-guard"} {
 		t.Run(kind, func(t *testing.T) {
 			target := Target{Account: "account@example.com", RecordID: "860077", BeforeUpdate: func(context.Context, EditInfo) error { return nil }}
 			edit := agyEditTestValues()
@@ -87,6 +87,12 @@ func TestAGYAccountEditInvalidLocalContractNeverContactsSupplier(t *testing.T) {
 				edit.Plan = "claude/cc-max-20x"
 			case "dates":
 				edit.PlanEndTime = "2020-01-01"
+			case "missing-registration":
+				edit.RegisterTime = ""
+			case "invalid-registration":
+				edit.RegisterTime = "2026-02-30"
+			case "late-registration":
+				edit.RegisterTime = "2026-12-12"
 			case "masked-proxy":
 				proxy := "http://user:****@proxy.example:8080"
 				edit.ProxyURL = &proxy

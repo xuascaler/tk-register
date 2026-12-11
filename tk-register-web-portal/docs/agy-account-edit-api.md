@@ -26,7 +26,8 @@ No Idempotency-Key is required; this endpoint does not deduplicate writes using 
 | `username` | Yes | TK login email matching the token owner; valid ASCII email, maximum 50 bytes. |
 | `account` | Yes | Submitted AGY email identifying an owned account; maximum 254 UTF-8 bytes after trimming. |
 | `plan` | No | Omit to keep; otherwise `agy/pro`, `agy/ultra-5x`, or `agy/ultra-20x`. Empty values are invalid. |
-| `plan_start_time` | No | Omit to keep; otherwise a valid `YYYY-MM-DD`. Empty values are invalid. |
+| `register_time` | No, unless missing locally | Omit to keep an existing date. For a legacy account with no date, supply its actual `YYYY-MM-DD` once, on or before the resulting `plan_start_time`. Existing dates cannot be changed. Empty strings and null are invalid. |
+| `plan_start_time` | No | Omit to keep; otherwise a valid `YYYY-MM-DD`, on or after the retained registration date. Empty values are invalid. |
 | `plan_end_time` | No | Omit to keep; otherwise `YYYY-MM-DD`, after the resulting start date. |
 | `remark` | No | Omit to keep; `""` clears. Maximum 2,000 characters, no null characters. |
 | `auth_json` | No | Omit to keep; otherwise replace the complete AGY object, or its encoded JSON string, at most 1 MiB. Empty values are invalid. |
@@ -37,8 +38,14 @@ patch: `id_token_email` must match `account`, with valid `auth_method`,
 `token.access_token`, `token.refresh_token` and timezone-qualified `token.expiry`.
 Extra authentication fields are preserved. Original secrets are not returned.
 
-When only one date is supplied it is checked together with the retained date;
-editing never applies the Submit date defaults. No effective change returns
+When only one date is supplied it is checked together with all retained dates;
+the resulting values must satisfy `register_time <= plan_start_time < plan_end_time`.
+Editing never applies the Submit date defaults. A legacy account with no saved
+registration date remains readable, but an edit that omits it returns
+`400 REGISTRATION_DATE_REQUIRED` before contacting the supplier. Supply the
+actual registration date once through this endpoint or the account editor;
+subsequent edits may omit it. Existing dates cannot be replaced with a new value.
+No effective change returns
 `400 ACCOUNT_EDIT_NO_CHANGES` without contacting the supplier or creating a job.
 
 ## Examples
@@ -58,7 +65,12 @@ curl --silent --show-error --include --request POST \
 JSON
 ```
 
-The same endpoint accepts these partial bodies:
+The same endpoint accepts these partial bodies. For legacy accounts missing a
+registration date, add the actual date once:
+
+```json
+{"username":"member@example.com","account":"agy.user@example.com","register_time":"2026-12-01"}
+```
 
 ```json
 {"username":"member@example.com","account":"agy.user@example.com","plan_end_time":"2027-06-11"}
@@ -171,6 +183,7 @@ Responses include `X-Request-ID` and, once an audit exists,
 | HTTP | Code | Action |
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST`, `INVALID_PARAMETERS`, `AUTH_JSON_EMAIL_MISMATCH` | Correct the body and credentials. |
+| 400 | `REGISTRATION_DATE_REQUIRED` | Supply the actual missing registration date once. No supplier write is sent. |
 | 400 | `ACCOUNT_EDIT_NO_CHANGES` | No effective change; no edit or sync job was sent. |
 | 401/403 | `INVALID_API_TOKEN`, `INSUFFICIENT_SCOPE` | Check token validity and permission. |
 | 404 | `ACCOUNT_NOT_FOUND` | Check identifiers and ownership. |

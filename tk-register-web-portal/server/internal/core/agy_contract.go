@@ -36,14 +36,14 @@ func ValidateAGYSubmissionInput(input map[string]any) (map[string]any, map[strin
 	invalid := func(message string) (map[string]any, map[string]any, error) {
 		return nil, nil, vendorError(400, "INVALID_PARAMETERS", message)
 	}
-	allowed := map[string]bool{"plan": true, "account": true, "auth_json": true, "register_location": true, "plan_start_time": true, "plan_end_time": true, "proxy_url": true, "remark": true}
+	allowed := map[string]bool{"plan": true, "account": true, "auth_json": true, "register_location": true, "register_time": true, "plan_start_time": true, "plan_end_time": true, "proxy_url": true, "remark": true}
 	for key := range input {
 		if !allowed[key] {
 			return invalid("An unsupported AGY account parameter was supplied.")
 		}
 	}
 	out := map[string]any{}
-	for _, key := range []string{"plan", "account", "register_location", "plan_start_time", "plan_end_time"} {
+	for _, key := range []string{"plan", "account", "register_location", "register_time", "plan_start_time", "plan_end_time"} {
 		value, err := stringField(input, key, true, 254)
 		if err != nil {
 			return invalid(err.Error())
@@ -62,8 +62,15 @@ func ValidateAGYSubmissionInput(input map[string]any) (map[string]any, map[strin
 		return invalid("Choose a supported AGY registration location.")
 	}
 	start, end := out["plan_start_time"].(string), out["plan_end_time"].(string)
+	registered := out["register_time"].(string)
+	if !validDate(registered) {
+		return invalid("Use YYYY-MM-DD for the registration date.")
+	}
 	if !validDate(start) || !validDate(end) {
 		return invalid("Use YYYY-MM-DD for plan dates.")
+	}
+	if registered > start {
+		return invalid("Registration date must be on or before the plan start date.")
 	}
 	if end <= start {
 		return invalid("Plan end date must be after the plan start date.")

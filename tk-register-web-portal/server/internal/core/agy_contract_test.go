@@ -9,7 +9,7 @@ import (
 )
 
 func agyValidParameters() map[string]any {
-	return map[string]any{"plan": "agy/pro", "account": "agy@example.com", "register_location": "JP", "plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01",
+	return map[string]any{"plan": "agy/pro", "account": "agy@example.com", "register_location": "JP", "register_time": "2026-11-30", "plan_start_time": "2026-12-01", "plan_end_time": "2027-01-01",
 		"auth_json": map[string]any{"auth_method": "consumer", "id_token_email": "agy@example.com", "token": map[string]any{"access_token": "access-value", "refresh_token": "refresh-value", "expiry": "2027-01-01T00:00:00Z"}}}
 }
 
@@ -63,6 +63,17 @@ func TestAGYSubmissionPlansPreserveUltraMultipliers(t *testing.T) {
 	}
 }
 
+func TestAGYRegistrationDateIsPreservedAndMayEqualPlanStart(t *testing.T) {
+	for _, date := range []string{"2026-11-30", "2026-12-01"} {
+		params := agyValidParameters()
+		params["register_time"] = date
+		normalized, safe, err := ValidateAGYSubmissionInput(params)
+		if err != nil || normalized["register_time"] != date || safe["register_time"] != date {
+			t.Fatalf("registration date was rejected or changed: %s, %v", date, err)
+		}
+	}
+}
+
 func TestAGYInvalidParametersFailBeforeSubmission(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -72,7 +83,11 @@ func TestAGYInvalidParametersFailBeforeSubmission(t *testing.T) {
 		{"retired unspecific Ultra plan", func(p map[string]any) { p["plan"] = "agy/ultra" }},
 		{"unsupported Ultra multiplier", func(p map[string]any) { p["plan"] = "agy/ultra-10x" }},
 		{"Claude password", func(p map[string]any) { p["password"] = "never-needed" }},
-		{"Claude registration date", func(p map[string]any) { p["register_time"] = "2026-01-01" }},
+		{"missing registration date", func(p map[string]any) { delete(p, "register_time") }},
+		{"empty registration date", func(p map[string]any) { p["register_time"] = "" }},
+		{"invalid registration date", func(p map[string]any) { p["register_time"] = "2026-02-30" }},
+		{"registration timestamp", func(p map[string]any) { p["register_time"] = "2026-11-30T00:00:00Z" }},
+		{"registration after plan start", func(p map[string]any) { p["register_time"] = "2026-12-02" }},
 		{"bad location", func(p map[string]any) { p["register_location"] = "XX" }},
 		{"invalid email", func(p map[string]any) { p["account"] = "not-an-email" }},
 		{"mismatched email", func(p map[string]any) { p["account"] = "other@example.com" }},

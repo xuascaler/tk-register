@@ -8,7 +8,7 @@ import { AGY_AUTH_LIMIT, agyLocations, agyParameters, emptyAgyDraft, parseAgyAut
 import type { AgyFlow, AgySubmissionDetail } from '../src/agy/types.ts';
 
 const auth = { auth_method: 'consumer', id_token_email: 'agy@example.com', token: { access_token: 'fixture-access', refresh_token: 'fixture-refresh', expiry: '2027-01-02T03:04:05+08:00', preserved: 'yes' }, extra: { project: 'fixture-project' } };
-const draft = { ...emptyAgyDraft(), account: auth.id_token_email, plan: 'agy/pro', register_location: 'JP', plan_start_time: '2026-12-10', plan_end_time: '2027-01-10', auth_json: JSON.stringify(auth) };
+const draft = { ...emptyAgyDraft(), account: auth.id_token_email, plan: 'agy/pro', register_location: 'JP', register_time: '2026-12-10', plan_start_time: '2026-12-10', plan_end_time: '2027-01-10', auth_json: JSON.stringify(auth) };
 
 test('AGY validates its own schema without Claude fields and preserves extensions', () => {
   assert.deepEqual(parseAgyAuthJSON(JSON.stringify(auth)), auth);
@@ -86,7 +86,8 @@ test('AGY new submissions require an upstream plan without rewriting historical 
 test('AGY parameters exclude Claude business fields and flow submissions exclude all Auth JSON', () => {
   const uploaded = agyParameters(draft, 'upload');
   assert.equal(uploaded.auth_json, JSON.stringify(auth));
-  for (const key of ['password', 'register_time', 'payment_method', 'claude_device_ids', 'proxy_url']) assert.equal(key in uploaded, false);
+  assert.equal(uploaded.register_time, draft.register_time);
+  for (const key of ['password', 'payment_method', 'claude_device_ids', 'proxy_url']) assert.equal(key in uploaded, false);
   const authorized = agyParameters({ ...draft, proxy_url: ' socks5://proxy.example:1080 ', remark: ' note ' }, 'authorize', 'authorized@example.com');
   assert.equal(authorized.account, 'authorized@example.com');
   assert.equal(authorized.proxy_url, 'socks5://proxy.example:1080');
@@ -119,4 +120,16 @@ test('authorization links and ready account metadata are checked before use', ()
   assert.throws(() => confirmedAgyFlow({ ...flow, auth_url: 'https://user:password@example.test/' }));
   assert.throws(() => confirmedAgyFlow({ ...flow, status: 'ready' }, true));
   assert.equal(confirmedAgyFlow({ ...flow, status: 'ready', account_email: auth.id_token_email }, true).account_email, auth.id_token_email);
+});
+
+test('AGY authorization and JSON uploads default registration to the Shanghai date and validate it', () => {
+  assert.equal(emptyAgyDraft(new Date('2026-12-09T15:59:59Z')).register_time, '2026-12-09');
+  assert.equal(emptyAgyDraft(new Date('2026-12-09T16:00:00Z')).register_time, '2026-12-10');
+  for (const mode of ['authorize', 'upload'] as const) {
+    for (const register_time of ['', '2026-02-30', '2026-12-11']) assert.ok(validateAgyDraft({ ...draft, register_time }, mode).register_time);
+    for (const register_time of ['2026-12-01', draft.plan_start_time]) {
+      assert.deepEqual(validateAgyDraft({ ...draft, register_time }, mode), {});
+      assert.equal(agyParameters({ ...draft, register_time }, mode).register_time, register_time);
+    }
+  }
 });

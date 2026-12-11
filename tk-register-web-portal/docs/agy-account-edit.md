@@ -1,7 +1,9 @@
 # AGY account editor
 
 AGY account details expose **Edit account** before **Update Auth JSON**, in both
-Chinese and English. Email and registration region are read-only. The editor
+Chinese and English. Email, registration region and an existing registration
+date are read-only. A legacy account with no registration date has an empty
+required date input for its actual date, never a default of today. The editor
 supports plan, start/end date and remark, plus optional Auth JSON and proxy
 changes. Claude routes, storage and UI behavior are unchanged.
 
@@ -22,10 +24,15 @@ opaque `revision`, credential-editability flags and a masked proxy. It never
 returns stored Auth JSON or proxy credentials and never queries the supplier.
 
 POST requires `revision`, `plan`, `plan_start_time`, `plan_end_time`, and `remark`.
+`register_time` is preserved when already saved and omitted; when missing,
+supply the actual date before saving. An existing date cannot be changed.
+All resulting dates must satisfy `register_time <= plan_start_time < plan_end_time`.
+Missing registration dates return `400 REGISTRATION_DATE_REQUIRED` without
+sending a supplier write. GET remains compatible with legacy empty dates.
 Optional `auth_json` is a non-empty JSON object (or encoded JSON string), limited
 to 1 MiB; omission or a blank string preserves current credentials. Optional
 `proxy_url` distinguishes omission (keep), a complete URL (replace), and an empty
-string (remove/use a direct connection). Read-only fields, duplicate keys and
+string (remove/use a direct connection). Other read-only fields, duplicate keys and
 unknown fields are rejected. An unchanged form cannot be submitted.
 
 Only currently supported plans are accepted. Historical plans remain readable.

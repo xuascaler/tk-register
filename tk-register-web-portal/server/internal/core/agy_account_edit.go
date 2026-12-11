@@ -46,6 +46,7 @@ func (AGYAccountEditAudit) TableName() string { return "agy_account_edit_audits"
 type AGYAccountEditValues struct {
 	Plan             string `json:"plan"`
 	RegisterLocation string `json:"register_location"`
+	RegisterTime     string `json:"register_time"`
 	PlanStartTime    string `json:"plan_start_time"`
 	PlanEndTime      string `json:"plan_end_time"`
 	Remark           string `json:"remark"`
@@ -67,6 +68,7 @@ type AGYAccountEditForm struct {
 type AGYAccountEditInput struct {
 	Revision      string          `json:"revision"`
 	Plan          string          `json:"plan"`
+	RegisterTime  *string         `json:"register_time,omitempty"`
 	PlanStartTime string          `json:"plan_start_time"`
 	PlanEndTime   string          `json:"plan_end_time"`
 	Remark        string          `json:"remark"`
@@ -79,6 +81,7 @@ type AGYAccountEditInput struct {
 // the browser form and account projection continue to show observed plans.
 type AGYAccountEditPatch struct {
 	Plan          *string
+	RegisterTime  *string
 	PlanStartTime *string
 	PlanEndTime   *string
 	Remark        *string
@@ -313,10 +316,26 @@ func validateAGYEditInput(input AGYAccountEditInput, current AGYAccountEditForm)
 	if !validDate(input.PlanStartTime) || !validDate(input.PlanEndTime) || input.PlanEndTime <= input.PlanStartTime {
 		return invalid("Plan end date must be after the start date. Use YYYY-MM-DD.")
 	}
+	registered := current.RegisterTime
+	if input.RegisterTime != nil {
+		if registered != "" && *input.RegisterTime != registered {
+			return invalid("An existing registration date cannot be changed.")
+		}
+		registered = *input.RegisterTime
+	}
+	if registered == "" {
+		return AGYAccountEditValues{}, nil, nil, vendorError(400, "REGISTRATION_DATE_REQUIRED", "This AGY account has no registration date. Provide register_time before saving.")
+	}
+	if !validDate(registered) {
+		return invalid("Use YYYY-MM-DD for the registration date.")
+	}
+	if registered > input.PlanStartTime {
+		return invalid("Registration date must be on or before the plan start date.")
+	}
 	if !utf8.ValidString(input.Remark) || utf8.RuneCountInString(input.Remark) > 2000 || strings.ContainsRune(input.Remark, 0) {
 		return invalid("The remark must be at most 2000 characters.")
 	}
-	values := AGYAccountEditValues{Plan: input.Plan, RegisterLocation: current.RegisterLocation, PlanStartTime: input.PlanStartTime, PlanEndTime: input.PlanEndTime, Remark: input.Remark}
+	values := AGYAccountEditValues{Plan: input.Plan, RegisterLocation: current.RegisterLocation, RegisterTime: registered, PlanStartTime: input.PlanStartTime, PlanEndTime: input.PlanEndTime, Remark: input.Remark}
 	var auth json.RawMessage
 	if len(input.AuthJSON) > 0 && strings.TrimSpace(string(input.AuthJSON)) != "" {
 		var raw any = string(input.AuthJSON)
@@ -364,7 +383,7 @@ func (s *Store) BeginAGYAccountEditAPI(ctx context.Context, target AGYSyncedAcco
 	if tokenID == 0 || tokenRevision == 0 || actor != target.UserID {
 		return AGYAccountEditOperation{}, ErrInvalidAPIToken
 	}
-	if patch.Plan == nil && patch.PlanStartTime == nil && patch.PlanEndTime == nil && patch.Remark == nil && patch.AuthJSON == nil && patch.ProxyURL == nil {
+	if patch.Plan == nil && patch.RegisterTime == nil && patch.PlanStartTime == nil && patch.PlanEndTime == nil && patch.Remark == nil && patch.AuthJSON == nil && patch.ProxyURL == nil {
 		return AGYAccountEditOperation{}, vendorError(400, "INVALID_REQUEST", "Provide at least one editable field.")
 	}
 	if patch.AuthJSON != nil {
@@ -434,6 +453,7 @@ func (s *Store) beginAGYAccountEdit(ctx context.Context, target AGYSyncedAccount
 			if patch.Plan != nil {
 				input.Plan = *patch.Plan
 			}
+			input.RegisterTime = patch.RegisterTime
 			if patch.PlanStartTime != nil {
 				input.PlanStartTime = *patch.PlanStartTime
 			}

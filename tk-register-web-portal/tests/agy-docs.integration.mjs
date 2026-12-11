@@ -105,8 +105,8 @@ try {
     await expect(docs.locator('.api-docs-endpoint > code')).toHaveText(agyPath);
     await copy(docs.locator('.api-docs-endpoint button'), endpointURL);
     const fieldNames = await activePanel().locator('tbody th code').allTextContents();
-    for (const field of ['plan', 'account', 'auth_json', 'register_location', 'plan_start_time', 'plan_end_time']) assert.ok(fieldNames.includes(field), `Missing AGY parameter ${field}`);
-    for (const field of ['password', 'register_time', 'payment_method', 'claude_device_ids']) assert.equal(fieldNames.includes(field), false, `Claude-only parameter leaked into AGY: ${field}`);
+    for (const field of ['plan', 'account', 'auth_json', 'register_location', 'register_time', 'plan_start_time', 'plan_end_time']) assert.ok(fieldNames.includes(field), `Missing AGY parameter ${field}`);
+    for (const field of ['password', 'payment_method', 'claude_device_ids']) assert.equal(fieldNames.includes(field), false, `Claude-only parameter leaked into AGY: ${field}`);
     const planRow = activePanel().locator('tbody tr').filter({ has: page.locator('th code', { hasText: /^plan$/ }) });
     for (const plan of ['agy/pro', 'agy/ultra-5x', 'agy/ultra-20x']) await expect(planRow).toContainText(plan);
     await expect(planRow).toContainText(initialLanguage === 'zh-CN' ? '新提交不再接受旧值 agy/ultra' : 'Legacy agy/ultra is not accepted for new submissions');
@@ -130,7 +130,8 @@ try {
     assert.equal(body.account, body.auth_json.id_token_email);
     assert.equal(typeof body.auth_json.token.access_token, 'string');
     assert.equal(typeof body.auth_json.token.refresh_token, 'string');
-    assert.equal('password' in body, false); assert.equal('register_time' in body, false);
+    assert.equal('password' in body, false); assert.match(body.register_time, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(body.register_time <= body.plan_start_time && body.plan_start_time < body.plan_end_time);
     await copy(curlBlock.getByRole('button'), curl);
     await changeLanguage(initialLanguage === 'en-US' ? 'zh-CN' : 'en-US'); await verifySection('example');
     await expect(activePanel().locator('pre').filter({ hasText: 'curl --' })).toHaveText(curl);
@@ -289,7 +290,7 @@ try {
     await editEntry.click();
     await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(editTitle());
     await expect(docs.locator('.api-docs-meta')).toContainText('agy:accounts:edit');
-    assert.deepEqual(await activePanel().locator('section').first().locator('tbody th code').allTextContents(), ['username', 'account', 'plan', 'plan_start_time', 'plan_end_time', 'remark', 'auth_json', 'proxy_url']);
+    assert.deepEqual(await activePanel().locator('section').first().locator('tbody th code').allTextContents(), ['username', 'account', 'plan', 'register_time', 'plan_start_time', 'plan_end_time', 'remark', 'auth_json', 'proxy_url']);
     await expectFits();
     await docs.getByRole('tab', { name: labels[currentLanguage].example, exact: true }).click();
     const editCurlBlock = activePanel().locator('.api-docs-code-frame').filter({ has: page.locator('pre', { hasText: 'curl --' }) }).first();

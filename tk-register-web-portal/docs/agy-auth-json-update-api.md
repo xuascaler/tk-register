@@ -59,7 +59,7 @@ The backend uses the supplier website session, queries `provider=agy` / `account
 
 The supplier account must be unlocked. If `a1_id` is positive, the current `a1_status` must be `ban`, `offline`, or `login_failed`. In particular, `bound_failed` with a positive platform ID is not editable. An account without a positive platform ID can be eligible. Eligibility is checked against a fresh supplier read, not the saved TK status.
 
-The replacement is sent as the complete JSON string in `cpa_auth_json`. The server preserves the supplier's current plan, plan dates, registration location, model, and notes from the fresh read. It omits `cpa_proxy_url`, retaining the existing proxy without writing a blank value or a masked password back. This operation adds no proxy audit.
+The replacement is sent as the complete JSON string in `cpa_auth_json`. The server preserves the supplier's current registration date, plan, plan dates, registration location, model, and notes from the fresh read. The registration date is included as `cpa_register_time`. If it is missing, the API returns `400 REGISTRATION_DATE_REQUIRED` before writing credentials. Add the account's actual registration date through [Edit account](agy-account-edit-api.md), then retry the credential update. The Auth JSON update body remains exactly `username`, `account`, and `auth_json`; do not add a `register_time` request field. It omits `cpa_proxy_url`, retaining the existing proxy without writing a blank value or a masked password back. This operation adds no proxy audit.
 
 This is a read-then-write operation. TK's local locking coordinates its own AGY updates and synchronization, but cannot protect against someone concurrently editing the same account directly on the supplier website. Claude update and synchronization logic remain separate.
 
@@ -98,6 +98,7 @@ Errors use `{"success":false,"message":"...","code":"..."}`. Handle the status a
 | HTTP | Code | Action |
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST`, `INVALID_PARAMETERS` | Correct the body, identifiers, size, or AGY credential fields. |
+| 400 | `REGISTRATION_DATE_REQUIRED` | Add the actual registration date through Edit account first. Do not include it in this credential-update request. |
 | 400 | `AUTH_JSON_EMAIL_MISMATCH` | Use credentials whose `id_token_email` matches `account`. |
 | 401 | `INVALID_API_TOKEN` | Supply an active personal token. |
 | 403 | `INSUFFICIENT_SCOPE` | Check `agy:auth-json:update` permission. |
