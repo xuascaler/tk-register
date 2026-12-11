@@ -18,6 +18,7 @@ import (
 	"goapi-tk-register/server/common"
 	"goapi-tk-register/server/internal/core"
 	"goapi-tk-register/server/internal/supplier"
+	"gorm.io/gorm"
 )
 
 type fakeAGYAccountCollector struct {
@@ -51,6 +52,40 @@ func agySyncRecord(target supplier.Target) supplier.AccountResult {
 	input, output := int64(12345), int64(2345)
 	five, week := 0.0, 23.0
 	return supplier.AccountResult{Target: target, Account: &supplier.Account{ID: target.RecordID, PlatformAccountID: "41169", Account: target.Account, Plan: "agy/pro", Status: &status, Currency: &currency, CostTotal: &cost, InputTokensTotal: &input, OutputTokensTotal: &output, Usage5HPercent: &five, Usage7DPercent: &week}}
+}
+
+func TestAGYManualSyncObservesChangedPlanWithoutReplacingIdentity(t *testing.T) {
+	a, owner, cookie, csrf, original, collector := setupAGYAccountSync(t)
+	collector.run = func(_ context.Context, targets []supplier.Target) ([]supplier.AccountResult, error) {
+		result := agySyncRecord(targets[0])
+		result.Account.Plan = "agy/ultra-20x"
+		return []supplier.AccountResult{result}, nil
+	}
+	w := request(t, a, "POST", fmt.Sprintf("agy/accounts/%d/sync", original.ID), nil, cookie, csrf)
+	requireStatus(t, w, 200)
+	var current core.AGYSyncedAccount
+	if err := a.store.DB.First(&current, original.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if current.Plan != "agy/ultra-20x" || current.IdentityKey != original.IdentityKey || *current.CurrentSubmissionID != *original.CurrentSubmissionID || *current.RemoteID != *original.RemoteID {
+		t.Fatal("a changed subscription was rejected or replaced the account binding")
+	}
+	var snapshot core.AGYAccountSnapshot
+	if err := a.store.DB.Where("account_id = ?", original.ID).First(&snapshot).Error; err != nil || snapshot.Plan == nil || *snapshot.Plan != "agy/ultra-20x" {
+		t.Fatal("synchronization did not persist the observed plan", err)
+	}
+	detail, err := a.store.AGYAccount(context.Background(), owner.ID, original.ID, false)
+	if err != nil || detail.Plan != "agy/ultra-20x" || detail.Snapshot == nil {
+		t.Fatal("detail does not reflect the synchronized plan", err)
+	}
+	var submission core.AGYSubmission
+	if err := a.store.DB.First(&submission, *original.CurrentSubmissionID).Error; err != nil || submission.Plan != original.Plan {
+		t.Fatal("synchronization overwrote the submitted plan", err)
+	}
+	var claudeCount int64
+	if err := a.store.DB.Model(&core.AccountSnapshot{}).Count(&claudeCount).Error; err != nil || claudeCount != 0 {
+		t.Fatal("AGY plan sync changed Claude observations", err)
+	}
 }
 
 func setupAGYAccountSync(t *testing.T) (*app, *core.User, *http.Cookie, string, core.AGYSyncedAccount, *fakeAGYAccountCollector) {
@@ -411,6 +446,154 @@ func TestAGYPostSubmitFiveRoundsUsesIndependentLease(t *testing.T) {
 	}
 	if a.redis.Get(ctx, accountSyncLeaseKey).Val() != "claude-is-busy" || fake.fullCalls != 0 {
 		t.Fatal("AGY interfered with Claude or used a full inventory after submit")
+	}
+}
+
+func TestAGYWebEditQueuesFiveObservationsAndDisplaysOnlyObservedPlan(t *testing.T) {
+	a, owner, cookie, csrf, account, collector := setupAGYAccountSync(t)
+	ctx := context.Background()
+	// Keep the original submit job intact while making this test's edit job next.
+	if err := a.store.DB.Model(&core.AGYAccountPostSubmitSyncJob{}).Where("account_id = ?", account.ID).Update("next_run_at", time.Now().UTC().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	a.agyAccountEditor = &fakeAGYEditor{}
+	path := fmt.Sprintf("agy/accounts/%d/edit", account.ID)
+	form := agyEditForm(t, a, cookie, path)
+	body := agyEditBody(form)
+	body["plan"] = "agy/ultra-5x"
+	w := request(t, a, "POST", path, body, cookie, csrf)
+	requireStatus(t, w, 200)
+	var job core.AGYAccountPostSubmitSyncJob
+	if err := a.store.DB.Where("account_id = ? AND source = ?", account.ID, "edit").First(&job).Error; err != nil {
+		t.Fatal("successful browser edit did not enqueue synchronization", err)
+	}
+	var before core.AGYSyncedAccount
+	if err := a.store.DB.First(&before, account.ID).Error; err != nil || !reflect.DeepEqual(before, account) {
+		t.Fatal("edit changed the account projection before observing upstream", err)
+	}
+	if fresh := agyEditForm(t, a, cookie, path); fresh.Plan != account.Plan {
+		t.Fatal("editor showed unobserved edit plan", fresh.Plan)
+	}
+	collector.run = func(_ context.Context, targets []supplier.Target) ([]supplier.AccountResult, error) {
+		result := agySyncRecord(targets[0])
+		result.Account.Plan = "agy/ultra-5x"
+		return []supplier.AccountResult{result}, nil
+	}
+	if err := a.redis.Set(ctx, accountSyncLeaseKey, "claude-is-busy", time.Hour).Err(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= 5; i++ {
+		if err := a.processAGYPostSubmissionSync(ctx, job.NextRunAt); err != nil {
+			t.Fatal(err)
+		}
+		job = readAGYSyncJob(t, a, job.ID)
+		if job.SuccessCount != i || job.AttemptCount != i || (i < 5 && job.Status != "pending") || (i == 5 && job.Status != "succeeded") {
+			t.Fatal("post-edit observation schedule differs from Submit", job)
+		}
+	}
+	detail, err := a.store.AGYAccount(ctx, owner.ID, account.ID, false)
+	if err != nil || detail.Plan != "agy/ultra-5x" || detail.Snapshot == nil {
+		t.Fatal("edit worker did not publish the observed plan", err)
+	}
+	if fresh := agyEditForm(t, a, cookie, path); fresh.Plan != detail.Plan {
+		t.Fatal("editor does not agree with observed account plan", fresh.Plan)
+	}
+	var snapshots int64
+	if err := a.store.DB.Model(&core.AGYAccountSnapshot{}).Where("account_id = ?", account.ID).Count(&snapshots).Error; err != nil || snapshots != 5 {
+		t.Fatal("edit job did not retain its real observations", snapshots, err)
+	}
+	if collector.targetCalls != 5 || collector.fullCalls != 0 || a.redis.Get(ctx, accountSyncLeaseKey).Val() != "claude-is-busy" {
+		t.Fatal("edit job changed Claude synchronization or used full inventory")
+	}
+}
+
+func TestAGYPostEditWorkerRejectsSupersededResult(t *testing.T) {
+	for _, responseError := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failure=%t", responseError), func(t *testing.T) {
+			a, _, cookie, csrf, account, collector := setupAGYAccountSync(t)
+			ctx := context.Background()
+			if err := a.store.DB.Model(&core.AGYAccountPostSubmitSyncJob{}).Where("account_id = ?", account.ID).Update("next_run_at", time.Now().UTC().Add(time.Hour)).Error; err != nil {
+				t.Fatal(err)
+			}
+			a.agyAccountEditor = &fakeAGYEditor{}
+			path := fmt.Sprintf("agy/accounts/%d/edit", account.ID)
+			requireStatus(t, request(t, a, "POST", path, agyEditBody(agyEditForm(t, a, cookie, path)), cookie, csrf), 200)
+			var job core.AGYAccountPostSubmitSyncJob
+			if err := a.store.DB.Where("account_id = ? AND source = ?", account.ID, "edit").First(&job).Error; err != nil {
+				t.Fatal(err)
+			}
+			collector.run = func(_ context.Context, targets []supplier.Target) ([]supplier.AccountResult, error) {
+				var newer core.AGYAccountEditAudit
+				if err := a.store.DB.First(&newer, *job.EditAuditID).Error; err != nil {
+					t.Fatal(err)
+				}
+				newer.ID, newer.RequestID = 0, "newer-edit-during-observation"
+				if err := a.store.DB.Create(&newer).Error; err != nil {
+					t.Fatal(err)
+				}
+				if responseError {
+					return nil, errors.New("old response failed")
+				}
+				return []supplier.AccountResult{agySyncRecord(targets[0])}, nil
+			}
+			if err := a.processAGYPostSubmissionSync(ctx, job.NextRunAt); err != nil {
+				t.Fatal(err)
+			}
+			job = readAGYSyncJob(t, a, job.ID)
+			if job.Status != "skipped" || job.SuccessCount != 0 || job.FailureCount != 0 {
+				t.Fatal("superseded edit job saved its result", job)
+			}
+			var after core.AGYSyncedAccount
+			if err := a.store.DB.First(&after, account.ID).Error; err != nil || !reflect.DeepEqual(after, account) {
+				t.Fatal("superseded observation modified the account", err)
+			}
+		})
+	}
+}
+
+func TestAGYPostEditWorkerCommitsObservationAndCompletionTogether(t *testing.T) {
+	a, _, cookie, csrf, account, _ := setupAGYAccountSync(t)
+	if err := a.store.DB.Model(&core.AGYAccountPostSubmitSyncJob{}).Where("account_id = ?", account.ID).Update("next_run_at", time.Now().UTC().Add(time.Hour)).Error; err != nil {
+		t.Fatal(err)
+	}
+	a.agyAccountEditor = &fakeAGYEditor{}
+	path := fmt.Sprintf("agy/accounts/%d/edit", account.ID)
+	requireStatus(t, request(t, a, "POST", path, agyEditBody(agyEditForm(t, a, cookie, path)), cookie, csrf), 200)
+	var job core.AGYAccountPostSubmitSyncJob
+	if err := a.store.DB.Where("account_id = ? AND source = ?", account.ID, "edit").First(&job).Error; err != nil {
+		t.Fatal(err)
+	}
+	injected := errors.New("job completion storage unavailable")
+	if err := a.store.DB.Callback().Update().Before("gorm:update").Register("agy_completion_failure", func(tx *gorm.DB) {
+		if tx.Statement.Table != "agy_account_post_submit_sync_jobs" {
+			return
+		}
+		if values, ok := tx.Statement.Dest.(map[string]any); ok {
+			if _, finishing := values["success_count"]; finishing {
+				tx.AddError(injected)
+			}
+			if _, finishing := values["failure_count"]; finishing {
+				tx.AddError(injected)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer a.store.DB.Callback().Update().Remove("agy_completion_failure")
+	if err := a.processAGYPostSubmissionSync(context.Background(), job.NextRunAt); !errors.Is(err, injected) {
+		t.Fatal("completion persistence failure was hidden", err)
+	}
+	var after core.AGYSyncedAccount
+	if err := a.store.DB.First(&after, account.ID).Error; err != nil || !reflect.DeepEqual(after, account) {
+		t.Fatal("account observation committed without its job completion", err)
+	}
+	var snapshots int64
+	if err := a.store.DB.Model(&core.AGYAccountSnapshot{}).Where("account_id = ?", account.ID).Count(&snapshots).Error; err != nil || snapshots != 0 {
+		t.Fatal("usage snapshot committed without its job completion", snapshots, err)
+	}
+	job = readAGYSyncJob(t, a, job.ID)
+	if job.Status != "running" || job.SuccessCount != 0 || job.FailureCount != 0 {
+		t.Fatal("failed transaction advanced the job", job)
 	}
 }
 

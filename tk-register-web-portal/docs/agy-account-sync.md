@@ -22,7 +22,7 @@ AGY reads the existing `account_sync_enabled`,
 `account_sync_website_username`, and encrypted
 `account_sync_website_password` settings. There is no separate AGY interval
 setting. The schedule refreshes when those settings change. Explicit manual
-sync requests and post-submit observations use the configured website credentials even
+sync requests and post-submit/post-edit observations use the configured website credentials even
 when periodic collection is disabled, matching the Claude behavior.
 
 AGY uses `tk-register:{tk-register}:agy-account-sync:lease`, separate from
@@ -46,16 +46,18 @@ service with the same database, Redis, encryption-key environment and
 - `agy_synced_accounts`: local account ID, current/latest submission, owner,
   Submit Return ID, platform account ID, last successful sync and last error.
 - `agy_account_snapshots`: timestamped cumulative CNY cost, input/output Tokens,
-  five-hour/seven-day windows and observation cadence.
-- `agy_account_post_submit_sync_jobs`: accepted-submit read requests, their
+  five-hour/seven-day windows, observed AGY plan and observation cadence. Older
+  snapshots retain a null plan after migration.
+- `agy_account_post_submit_sync_jobs`: accepted-submit and confirmed-edit read requests, their
   current claim, attempt count, result and next observation time. Existing manual
   jobs remain readable and can finish, but new manual sync requests create no job.
 - `agy_account_sync_states`: AGY's durable periodic schedule.
 
 `remote_id` is the Submit Return ID and also the supplier website row ID.
 `platform_account_id` is the website's `a1_id`, stored separately after a verified
-read. A collection must match the Return ID, normalized account identity, AGY
-plan, and an already-known platform mapping. An unrecognized or ambiguous
+read. A collection must match the Return ID, normalized account identity, an AGY
+provider plan, and an already-known platform mapping. The observed plan may
+differ from the original submitted plan. An unrecognized or ambiguous
 response cannot silently rebind an account.
 
 Submit acceptance stores the account projection and post-submit job in the same
@@ -63,6 +65,15 @@ local transaction. Post-submit work starts no earlier than ten seconds after
 acceptance and makes five observations, including when an earlier observation
 succeeded. These are reads, never repeat submissions. Existing accepted AGY
 submissions are reconciled idempotently at migration/startup.
+
+Confirmed webpage and API account edits create `source=edit` jobs in the same
+transaction as the successful edit audit. `edit_audit_id` uniquely identifies
+that operation, `submission_id` retains the current accepted binding, and
+`submission_trigger_id` is null. They follow the same ten-second/five-observation
+schedule as post-submit jobs. The worker validates the audit, account binding
+and exact claim, and skips an old edit job superseded by a newer successful
+edit. The edit request itself writes no account projection or fabricated
+snapshot. See [AGY account editing](agy-account-edit.md).
 
 ## Collection and persistence
 
@@ -73,7 +84,7 @@ The AGY collection module does not invoke Claude status-reason/mutation routes
 or OpenAPI status, realtime metrics or billing endpoints.
 
 Scheduled collection reads a bounded paginated inventory. Explicit manual sync
-and post-submit work use targeted reads. A failed inventory may retain only
+and post-submit/post-edit work use targeted reads. A failed inventory may retain only
 complete pages that the collector explicitly marks safe; incomplete or
 unvalidated records cannot become successful observations.
 
@@ -84,8 +95,12 @@ saving either a success or a failure; a changed binding or submission returns
 HTTP 409 without writing the stale result. Older observations cannot clear a
 newer error or overwrite newer status. A superseded job cannot finish or write
 against a reclaimed attempt.
-Same-account history is retained across resubmission when the binding and plan
-remain unchanged.
+Same-account history is retained when the binding remains unchanged, including
+when the current plan changes. Existing identity keys are not recalculated for
+plan changes. Account lists, details, the edit dialog and startup reconciliation use the
+latest successful snapshot with a plan, falling back to the accepted
+submission's plan. An edit audit does not prematurely replace the displayed
+plan. Editing preserves the existing identity key and original usage history.
 
 The website's `extra.cpa_usage.cost` is in micro-CNY: divide by 1,000,000 before
 storing `cost_total` with `currency=CNY`. Response DTOs derive USD using TK's
@@ -118,6 +133,7 @@ matching owners first. IDs in these routes are TK's local AGY account IDs.
   sanitized `job_id`, `account_id`, `status`, `message`, and `finished_at`.
   Pending/running status does not imply that the previous snapshot was refreshed.
 
-The aggregate Overview remains Coming soon. Detail Daily usage and the three
-authentication actions remain disabled. No AGY daily-billing, credential-update
-or offline endpoints are introduced by this phase.
+The aggregate Overview remains Coming soon. Detail Daily usage, the standalone
+Proxy URL action and the offline action remain disabled. Auth JSON updates are
+available; the separate [account editor](agy-account-edit.md) also supports
+metadata and permitted credential/proxy changes. AGY daily billing is not enabled.

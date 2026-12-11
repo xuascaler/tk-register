@@ -41,12 +41,15 @@ type AGYSyncedAccount struct {
 func (AGYSyncedAccount) TableName() string { return "agy_synced_accounts" }
 
 type AGYAccountSnapshot struct {
-	ID                    uint64    `gorm:"primaryKey"`
-	AccountID             uint64    `gorm:"not null;uniqueIndex:idx_agy_snapshot_observation;index"`
-	IdentityKey           string    `gorm:"size:64;not null;uniqueIndex:idx_agy_snapshot_observation"`
-	SnapshotDate          string    `gorm:"size:10;not null;index"`
-	CollectedAt           time.Time `gorm:"not null;uniqueIndex:idx_agy_snapshot_observation;index"`
-	DataSource            string    `gorm:"size:24;not null"`
+	ID           uint64    `gorm:"primaryKey"`
+	AccountID    uint64    `gorm:"not null;uniqueIndex:idx_agy_snapshot_observation;index"`
+	IdentityKey  string    `gorm:"size:64;not null;uniqueIndex:idx_agy_snapshot_observation"`
+	SnapshotDate string    `gorm:"size:10;not null;index"`
+	CollectedAt  time.Time `gorm:"not null;uniqueIndex:idx_agy_snapshot_observation;index"`
+	DataSource   string    `gorm:"size:24;not null"`
+	// Nil means this historical observation did not record a plan. Never
+	// backfill it from a submission: that would invent a past subscription.
+	Plan                  *string `gorm:"size:64"`
 	AccountSnapshotValues `gorm:"embedded"`
 }
 
@@ -83,11 +86,17 @@ func ensureAGYSyncedAccountTx(tx *gorm.DB, anchor AGYSubmission) (AGYSyncedAccou
 	}
 	updates := map[string]any{"account": latest.Account, "latest_submission_id": latest.ID, "latest_submitted_at": latest.CreatedAt, "submission_status": latest.Status}
 	if err == nil {
-		identity := accountDigest("agy", idString(current.VendorID), *current.RemoteID, current.Plan, idString(current.ID))
-		if existing.CurrentSubmissionID != nil && existing.RemoteID != nil && *existing.RemoteID == *current.RemoteID && existing.Plan == current.Plan {
+		identity := accountDigest("agy", idString(current.VendorID), *current.RemoteID, idString(current.ID))
+		if existing.CurrentSubmissionID != nil && existing.RemoteID != nil && *existing.RemoteID == *current.RemoteID && existing.IdentityKey != "" {
 			identity = existing.IdentityKey
 		}
-		updates["current_submission_id"], updates["remote_id"], updates["remote_alias"], updates["plan"], updates["identity_key"] = current.ID, current.RemoteID, current.RemoteAlias, current.Plan, identity
+		projection := existing
+		projection.CurrentSubmissionID, projection.RemoteID, projection.IdentityKey, projection.Plan = &current.ID, current.RemoteID, identity, current.Plan
+		plan, err := currentAGYAccountPlan(tx, projection)
+		if err != nil {
+			return existing, err
+		}
+		updates["current_submission_id"], updates["remote_id"], updates["remote_alias"], updates["plan"], updates["identity_key"] = current.ID, current.RemoteID, current.RemoteAlias, plan, identity
 		if existing.IdentityKey != identity {
 			updates["snapshot_status"], updates["last_success_at"], updates["last_attempt_at"], updates["last_error"] = nil, nil, nil, ""
 			updates["supplier_record_id"], updates["platform_account_id"], updates["auth_json_updated_at"] = nil, nil, nil
@@ -133,6 +142,11 @@ func (s *Store) EnsureAGYSyncedAccounts(ctx context.Context) error {
 
 func (s *Store) agyAccountDTO(ctx context.Context, row AGYSyncedAccount) (AccountDTO, error) {
 	out := AccountDTO{ID: idString(row.ID), Account: row.Account, Plan: row.Plan, VendorID: idString(row.VendorID), LatestSubmissionID: idString(row.LatestSubmissionID), SubmissionStatus: row.SubmissionStatus, RemoteID: row.RemoteID, PlatformAccountID: row.PlatformAccountID, LastSuccessAt: row.LastSuccessAt, LastAttemptAt: row.LastAttemptAt, LastError: AGYDisplayText(row.LastError), SupplierRecordID: row.SupplierRecordID, AuthJSONUpdatedAt: row.AuthJSONUpdatedAt}
+	plan, err := currentAGYAccountPlan(s.DB.WithContext(ctx), row)
+	if err != nil {
+		return out, err
+	}
+	out.Plan = plan
 	if !row.LatestSubmittedAt.IsZero() {
 		at := row.LatestSubmittedAt.UTC()
 		out.LatestSubmittedAt = &at
@@ -147,7 +161,7 @@ func (s *Store) agyAccountDTO(ctx context.Context, row AGYSyncedAccount) (Accoun
 	}
 	out.VendorName = AGYDisplayText(vendor.Name)
 	var snap AGYAccountSnapshot
-	err := s.DB.WithContext(ctx).Where("account_id = ? AND identity_key = ?", row.ID, row.IdentityKey).Order("collected_at DESC, id DESC").First(&snap).Error
+	err = s.DB.WithContext(ctx).Where("account_id = ? AND identity_key = ?", row.ID, row.IdentityKey).Order("collected_at DESC, id DESC").First(&snap).Error
 	if errors.Is(err, ErrNotFound) {
 		return out, nil
 	}
@@ -318,7 +332,15 @@ func agyCheckCollectionTarget(account AGYSyncedAccount, identity string, submiss
 	}
 	return nil
 }
-func (s *Store) RecordAGYAccountSnapshotWithInterval(ctx context.Context, id uint64, identity string, submissionID uint64, values AccountSnapshotValues, at time.Time, timezone string, interval int) error {
+func (s *Store) RecordAGYAccountSnapshotWithInterval(ctx context.Context, id uint64, identity string, submissionID uint64, values AccountSnapshotValues, at time.Time, timezone string, interval int, plans ...string) error {
+	var plan *string
+	if len(plans) > 1 || len(plans) == 1 && !validAGYObservedPlan(plans[0]) {
+		return validationErrorf("invalid observed AGY plan")
+	}
+	if len(plans) == 1 {
+		value := plans[0]
+		plan = &value
+	}
 	if interval < 60 || interval > 604800 {
 		return validationErrorf("invalid collection interval")
 	}
@@ -352,7 +374,7 @@ func (s *Store) RecordAGYAccountSnapshotWithInterval(ctx context.Context, id uin
 		if account.PlatformAccountID != nil && values.PlatformAccountID != nil && *account.PlatformAccountID != *values.PlatformAccountID {
 			return ErrAccountIdentityChanged
 		}
-		snap := AGYAccountSnapshot{AccountID: id, IdentityKey: identity, SnapshotDate: at.In(loc).Format("2006-01-02"), CollectedAt: at, DataSource: "website", AccountSnapshotValues: values}
+		snap := AGYAccountSnapshot{AccountID: id, IdentityKey: identity, SnapshotDate: at.In(loc).Format("2006-01-02"), CollectedAt: at, DataSource: "website", Plan: plan, AccountSnapshotValues: values}
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&snap)
 		if result.Error != nil {
 			return result.Error
@@ -360,13 +382,27 @@ func (s *Store) RecordAGYAccountSnapshotWithInterval(ctx context.Context, id uin
 		if result.RowsAffected == 0 {
 			return nil
 		}
+		currentPlan, err := currentAGYAccountPlan(tx, account)
+		if err != nil {
+			return err
+		}
 		if account.LastAttemptAt != nil && account.LastAttemptAt.After(at) {
 			if account.LastSuccessAt == nil || account.LastSuccessAt.Before(at) {
-				return tx.Model(&account).Updates(map[string]any{"last_success_at": at, "snapshot_status": values.AccountStatus}).Error
+				return tx.Model(&account).Updates(map[string]any{"last_success_at": at, "snapshot_status": values.AccountStatus, "plan": currentPlan}).Error
 			}
-			return nil
+			return tx.Model(&account).Update("plan", currentPlan).Error
 		}
-		updates := map[string]any{"last_success_at": at, "last_attempt_at": at, "last_error": "", "snapshot_status": values.AccountStatus}
+		updates := map[string]any{"last_success_at": at, "last_attempt_at": at, "last_error": "", "snapshot_status": values.AccountStatus, "plan": currentPlan}
+		// Credential edits are projected only when an observation is saved. The
+		// timestamp remains the confirmed credential-write time, not sync time.
+		var auth AGYAccountAuthJSONAudit
+		authErr := agyEditScope(tx, account).Where("operation = ? AND status = ? AND finished_at IS NOT NULL AND finished_at <= ?", "update", "updated", at).Order("finished_at DESC, id DESC").First(&auth).Error
+		if authErr != nil && !errors.Is(authErr, ErrNotFound) {
+			return authErr
+		}
+		if authErr == nil && (account.AuthJSONUpdatedAt == nil || account.AuthJSONUpdatedAt.Before(*auth.FinishedAt)) {
+			updates["auth_json_updated_at"] = auth.FinishedAt
+		}
 		if values.SupplierRecordID != "" {
 			updates["supplier_record_id"] = values.SupplierRecordID
 		}

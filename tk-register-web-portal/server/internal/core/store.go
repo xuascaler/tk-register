@@ -183,6 +183,10 @@ func Open(driver, dsn, encryptionKey string) (*Store, error) {
 		s.Close()
 		return nil, errors.New("could not migrate complete API token permissions")
 	}
+	if err = s.migrateAGYAccountEditTokenScope(); err != nil {
+		s.Close()
+		return nil, errors.New("could not migrate AGY account edit API permissions")
+	}
 	if err = s.migrateAdmin(); err != nil {
 		s.Close()
 		return nil, err

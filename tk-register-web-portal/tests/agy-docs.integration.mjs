@@ -279,6 +279,48 @@ try {
       assert.equal(new URL(page.url()).hash, hash);
     }
 
+    // Partial account edits document the queued workflow without issuing writes.
+    const editTopic = '#/docs/edit-agy-account';
+    const editTitle = () => currentLanguage === 'zh-CN' ? '编辑 AGY 账号' : 'Edit AGY account';
+    await page.goto(`${origin}/tk-register/#/docs`);
+    const editEntry = docs.locator(`.api-docs-api-row[href="${editTopic}"]`);
+    await expect(editEntry.locator('.api-docs-api-title')).toHaveText(editTitle());
+    await expect(editEntry.locator('code')).toHaveText(`${agyPath}/edit`);
+    await editEntry.click();
+    await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(editTitle());
+    await expect(docs.locator('.api-docs-meta')).toContainText('agy:accounts:edit');
+    assert.deepEqual(await activePanel().locator('section').first().locator('tbody th code').allTextContents(), ['username', 'account', 'plan', 'plan_start_time', 'plan_end_time', 'remark', 'auth_json', 'proxy_url']);
+    await expectFits();
+    await docs.getByRole('tab', { name: labels[currentLanguage].example, exact: true }).click();
+    const editCurlBlock = activePanel().locator('.api-docs-code-frame').filter({ has: page.locator('pre', { hasText: 'curl --' }) }).first();
+    const editCurl = await editCurlBlock.locator('pre').innerText();
+    assert.ok(editCurl.includes(`${origin}/tk-register/api/v1${agyPath}/edit`));
+    const editBody = JSON.parse(editCurl.match(/<<'JSON'\s*\n([\s\S]+)\nJSON\s*$/)[1]);
+    assert.deepEqual(Object.keys(editBody), ['username', 'account', 'plan', 'remark']);
+    await copy(editCurlBlock.getByRole('button'), editCurl);
+    await changeLanguage(initialLanguage === 'en-US' ? 'zh-CN' : 'en-US');
+    await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(editTitle());
+    await changeLanguage(initialLanguage);
+    await docs.getByRole('tab', { name: labels[currentLanguage].response, exact: true }).click();
+    const editResponse = JSON.parse(await activePanel().locator('pre').filter({ hasText: '"updated"' }).innerText());
+    assert.equal(editResponse.data.refresh_status, 'queued');
+    assert.ok(editResponse.data.audit_id && editResponse.data.sync_job_id);
+    assert.equal(editResponse.data.local_saved, true);
+    assert.equal(editResponse.data.account, null);
+    await expect(activePanel()).toContainText('unconfirmed');
+    await expectFits();
+    await page.screenshot({ path: resolve(output, `${initialLanguage}-${width}-edit-response.png`), fullPage: true });
+    await docs.getByRole('tab', { name: labels[currentLanguage].errors, exact: true }).click();
+    for (const code of ['ACCOUNT_EDIT_NO_CHANGES', 'ACCOUNT_EDIT_UNCONFIRMED', 'ACCOUNT_CHANGED', 'SYNC_RUNNING']) await expect(activePanel()).toContainText(code);
+    for (const section of ['parameters', 'example', 'response', 'errors']) {
+      const hash = section === 'parameters' ? editTopic : `${editTopic}/${section}`;
+      await page.goto(`${origin}/tk-register/${hash}`);
+      await page.reload();
+      await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(editTitle());
+      await expect(docs.getByRole('tab', { name: labels[currentLanguage][section], exact: true })).toHaveAttribute('aria-selected', 'true');
+      assert.equal(new URL(page.url()).hash, hash);
+    }
+
     // The original Claude page and its request example keep their original contract.
     await docs.locator('.api-docs-topic-nav a[href="#/docs/submit-account"]').click();
     await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(labels[currentLanguage].claude);

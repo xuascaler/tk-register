@@ -11,12 +11,13 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Source=submit schedules five website observations; Source=manual schedules a
-// single observation in the independent worker. Neither source resends Submit.
+// Source=submit/edit schedules five website observations; Source=manual schedules
+// one observation in the independent worker. Jobs never resend upstream writes.
 type AGYAccountPostSubmitSyncJob struct {
 	ID                  uint64    `gorm:"primaryKey"`
 	SubmissionID        uint64    `gorm:"not null;index"`
 	SubmissionTriggerID *uint64   `gorm:"uniqueIndex:idx_agy_sync_submission_trigger"`
+	EditAuditID         *uint64   `gorm:"uniqueIndex:idx_agy_sync_edit_trigger"`
 	AccountID           uint64    `gorm:"not null;index"`
 	UserID              uint64    `gorm:"not null;index"`
 	IdentityKey         string    `gorm:"size:64;not null"`
@@ -34,12 +35,53 @@ type AGYAccountPostSubmitSyncJob struct {
 
 func (AGYAccountPostSubmitSyncJob) TableName() string { return "agy_account_post_submit_sync_jobs" }
 
+func (s *Store) migrateAGYEditSyncJob(ctx context.Context) error {
+	tx := s.DB.WithContext(ctx)
+	// SQLite cannot add a column carrying UNIQUE. GORM's cached single-column
+	// uniqueIndex marks this field unique before AddColumn on an existing table.
+	// Add the nullable column first; AutoMigrate creates its separate unique index.
+	if tx.Dialector.Name() == "sqlite" && tx.Migrator().HasTable(&AGYAccountPostSubmitSyncJob{}) && !tx.Migrator().HasColumn(&AGYAccountPostSubmitSyncJob{}, "EditAuditID") {
+		return tx.Exec("ALTER TABLE `agy_account_post_submit_sync_jobs` ADD COLUMN `edit_audit_id` integer").Error
+	}
+	return nil
+}
+
 func enqueueAGYPostSubmissionSyncTx(tx *gorm.DB, submission AGYSubmission, account AGYSyncedAccount, at time.Time) error {
 	if submission.Status != "accepted" || submission.RemoteID == nil || strings.TrimSpace(*submission.RemoteID) == "" || account.CurrentSubmissionID == nil || *account.CurrentSubmissionID != submission.ID {
 		return nil
 	}
 	job := AGYAccountPostSubmitSyncJob{SubmissionID: submission.ID, SubmissionTriggerID: &submission.ID, AccountID: account.ID, UserID: account.UserID, IdentityKey: account.IdentityKey, Source: "submit", Status: "pending", CreatedAt: at.UTC(), NextRunAt: at.UTC().Add(postSubmissionSyncInterval)}
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&job).Error
+}
+
+// The caller finalizes the successful edit and enqueues its observation job in
+// the same transaction. The accepted submission remains the account binding;
+// the independent edit trigger allows subsequent edits of that same account.
+func enqueueAGYPostEditSyncTx(tx *gorm.DB, audit AGYAccountEditAudit, account AGYSyncedAccount, at time.Time) (AGYAccountPostSubmitSyncJob, error) {
+	var job AGYAccountPostSubmitSyncJob
+	if at.IsZero() || audit.ID == 0 || audit.Status != "updated" || audit.FinishedAt == nil ||
+		account.RemoteID == nil || *account.RemoteID != audit.RemoteID || account.VendorID != audit.VendorID ||
+		account.ID != audit.AccountID || account.UserID != audit.OwnerID || agyCheckCollectionTarget(account, audit.IdentityKey, audit.SubmissionID) != nil {
+		return job, ErrAccountIdentityChanged
+	}
+	job = AGYAccountPostSubmitSyncJob{SubmissionID: audit.SubmissionID, EditAuditID: &audit.ID, AccountID: account.ID, UserID: account.UserID, IdentityKey: account.IdentityKey, Source: "edit", Status: "pending", CreatedAt: at.UTC(), NextRunAt: at.UTC().Add(postSubmissionSyncInterval)}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&job).Error; err != nil {
+		return job, err
+	}
+	var saved AGYAccountPostSubmitSyncJob
+	if err := tx.Where("edit_audit_id = ? AND account_id = ? AND source = ?", audit.ID, account.ID, "edit").First(&saved).Error; err != nil {
+		return job, err
+	}
+	if saved.SubmissionID != audit.SubmissionID || saved.IdentityKey != audit.IdentityKey || saved.UserID != audit.OwnerID || saved.SubmissionTriggerID != nil {
+		return job, ErrAccountIdentityChanged
+	}
+	return saved, nil
+}
+
+func (s *Store) AGYAccountEditSyncJob(ctx context.Context, accountID, auditID uint64) (AGYAccountPostSubmitSyncJob, error) {
+	var job AGYAccountPostSubmitSyncJob
+	err := s.DB.WithContext(ctx).Where("account_id = ? AND edit_audit_id = ? AND source = ?", accountID, auditID, "edit").First(&job).Error
+	return job, err
 }
 func (s *Store) EnqueueAGYManualSync(ctx context.Context, id uint64, identity string, submissionID uint64, at time.Time) (AGYAccountPostSubmitSyncJob, error) {
 	var job AGYAccountPostSubmitSyncJob
@@ -129,7 +171,7 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 			}
 			return err
 		}
-		if running.AccountID != job.AccountID || running.SubmissionID != job.SubmissionID || running.IdentityKey != job.IdentityKey || running.UserID != job.UserID {
+		if running.AccountID != job.AccountID || running.SubmissionID != job.SubmissionID || running.IdentityKey != job.IdentityKey || running.UserID != job.UserID || running.Source != job.Source || !sameOptionalUint64(running.EditAuditID, job.EditAuditID) {
 			return ErrPostSubmissionSyncIneligible
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&target, job.AccountID).Error; err != nil {
@@ -137,6 +179,25 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 		}
 		if target.UserID != job.UserID || agyCheckCollectionTarget(target, job.IdentityKey, job.SubmissionID) != nil {
 			return ErrPostSubmissionSyncIneligible
+		}
+		if job.Source == "edit" {
+			if job.EditAuditID == nil || job.SubmissionTriggerID != nil {
+				return ErrPostSubmissionSyncIneligible
+			}
+			var audit AGYAccountEditAudit
+			if err := agyEditScope(tx, target).Where("id = ? AND status = ? AND finished_at IS NOT NULL", *job.EditAuditID, "updated").First(&audit).Error; err != nil {
+				if errors.Is(err, ErrNotFound) {
+					return ErrPostSubmissionSyncIneligible
+				}
+				return err
+			}
+			var newer int64
+			if err := agyEditScope(tx.Model(&AGYAccountEditAudit{}), target).Where("id > ? AND status = ? AND finished_at IS NOT NULL", audit.ID, "updated").Count(&newer).Error; err != nil {
+				return err
+			}
+			if newer != 0 {
+				return ErrPostSubmissionSyncIneligible
+			}
 		}
 		var count int64
 		if err := tx.Model(&AGYSubmission{}).Where("id = ? AND user_id = ? AND vendor_id = ? AND status = ? AND remote_id = ?", job.SubmissionID, job.UserID, target.VendorID, "accepted", target.RemoteID).Count(&count).Error; err != nil {
@@ -160,6 +221,9 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 		return nil
 	})
 	return target, err
+}
+func sameOptionalUint64(a, b *uint64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }
 func agyClaimQuery(tx *gorm.DB, job AGYAccountPostSubmitSyncJob) *gorm.DB {
 	if job.StartedAt == nil {
@@ -188,7 +252,7 @@ func (s *Store) FinishAGYPostSubmissionSyncJob(ctx context.Context, job AGYAccou
 	} else if status == "failed" {
 		updates["failure_count"] = gorm.Expr("failure_count + 1")
 	}
-	if job.Source == "submit" && status != "skipped" && job.AttemptCount < postSubmissionSyncMaxAttempts {
+	if (job.Source == "submit" || job.Source == "edit") && status != "skipped" && job.AttemptCount < postSubmissionSyncMaxAttempts {
 		next := at.UTC().Add(postSubmissionSyncInterval)
 		if retryAt.After(next) {
 			next = retryAt.UTC()

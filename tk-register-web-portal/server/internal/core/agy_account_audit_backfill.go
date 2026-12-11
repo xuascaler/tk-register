@@ -201,14 +201,14 @@ func (s *Store) prepareAGYSubmissionAuditBackfill(tx *gorm.DB, lock, authTable, 
 	}
 	var authRows []AGYAccountAuthJSONAudit
 	var proxyRows []AGYAccountProxyURLAudit
-	selector := "execution_id = ? OR request_id = ? OR submission_id = ?"
+	selector := "execution_id = ? OR request_id = ? OR (submission_id = ? AND operation = ?)"
 	if authTable {
 		if err := agyBackfillLock(tx, lock).Where("execution_id = ? OR request_id = ? OR (submission_id = ? AND operation = ?)", execution.ID, execution.RequestID, sub.ID, "submit").Order("id").Find(&authRows).Error; err != nil {
 			return fail("could not read existing Auth JSON audits")
 		}
 	}
 	if proxyTable {
-		if err := agyBackfillLock(tx, lock).Where(selector, execution.ID, execution.RequestID, sub.ID).Order("id").Find(&proxyRows).Error; err != nil {
+		if err := agyBackfillLock(tx, lock).Where(selector, execution.ID, execution.RequestID, sub.ID, "submit").Order("id").Find(&proxyRows).Error; err != nil {
 			return fail("could not read existing proxy audits")
 		}
 	}
@@ -225,7 +225,7 @@ func (s *Store) prepareAGYSubmissionAuditBackfill(tx *gorm.DB, lock, authTable, 
 		return true
 	}
 	if account.CurrentSubmissionID != nil && *account.CurrentSubmissionID == sub.ID {
-		if account.RemoteID == nil || *account.RemoteID != *sub.RemoteID || account.Plan != sub.Plan || !bindIdentity(account.IdentityKey) {
+		if account.RemoteID == nil || *account.RemoteID != *sub.RemoteID || !bindIdentity(account.IdentityKey) {
 			return fail("current account binding does not match the submission")
 		}
 	}
@@ -254,7 +254,7 @@ func (s *Store) prepareAGYSubmissionAuditBackfill(tx *gorm.DB, lock, authTable, 
 	}
 	at := execution.FinishedAt.UTC()
 	expectedAuth := AGYAccountAuthJSONAudit{AccountID: account.ID, SubmissionID: sub.ID, ExecutionID: &execution.ID, OwnerID: sub.UserID, ActorID: sub.UserID, VendorID: sub.VendorID, IdentityKey: identity, RequestID: execution.RequestID, Source: sub.Source, CredentialSource: sub.CredentialSource, APITokenID: sub.APITokenID, Operation: "submit", Status: "accepted", RemoteID: *sub.RemoteID, CreatedAt: at, FinishedAt: agyAuditTime(at)}
-	expectedProxy := AGYAccountProxyURLAudit{AccountID: account.ID, SubmissionID: sub.ID, ExecutionID: execution.ID, OwnerID: sub.UserID, ActorID: sub.UserID, VendorID: sub.VendorID, IdentityKey: identity, RequestID: execution.RequestID, Source: sub.Source, CredentialSource: sub.CredentialSource, APITokenID: sub.APITokenID, Operation: "submit", Status: "accepted", RemoteID: *sub.RemoteID, CreatedAt: at, FinishedAt: at}
+	expectedProxy := AGYAccountProxyURLAudit{AccountID: account.ID, SubmissionID: sub.ID, ExecutionID: &execution.ID, OwnerID: sub.UserID, ActorID: sub.UserID, VendorID: sub.VendorID, IdentityKey: identity, RequestID: execution.RequestID, Source: sub.Source, CredentialSource: sub.CredentialSource, APITokenID: sub.APITokenID, Operation: "submit", Status: "accepted", RemoteID: *sub.RemoteID, CreatedAt: at, FinishedAt: agyAuditTime(at)}
 	if len(authRows) == 1 {
 		audit := authRows[0]
 		audit.ID, audit.AuthJSONCiphertext = 0, ""
@@ -287,7 +287,10 @@ func (s *Store) prepareAGYSubmissionAuditBackfill(tx *gorm.DB, lock, authTable, 
 	if len(proxyRows) == 1 {
 		audit := proxyRows[0]
 		audit.ID, audit.ProxyURLCiphertext = 0, ""
-		audit.CreatedAt, audit.FinishedAt = audit.CreatedAt.UTC(), audit.FinishedAt.UTC()
+		audit.CreatedAt = audit.CreatedAt.UTC()
+		if audit.FinishedAt != nil {
+			audit.FinishedAt = agyAuditTime(audit.FinishedAt.UTC())
+		}
 		if !reflect.DeepEqual(audit, expectedProxy) {
 			return fail("existing proxy audit attribution is inconsistent")
 		}

@@ -48,6 +48,10 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 		vendorFailure(w, err)
 		return
 	}
+	if len(parts) == 2 && parts[1] == "edit" {
+		a.agyAccountEdit(w, r, user, id, admin)
+		return
+	}
 	if len(parts) >= 2 && parts[1] == "auth-json" {
 		if len(parts) == 2 {
 			a.agyAccountAuthJSON(w, r, user, id, admin)

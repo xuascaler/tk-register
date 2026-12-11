@@ -19,9 +19,10 @@ const (
 	AccountsReadScope         = "accounts:read"
 	ClaudeAuthJSONUpdateScope = "claude:auth-json:update"
 	AGYAuthJSONUpdateScope    = "agy:auth-json:update"
+	AGYAccountEditScope       = "agy:accounts:edit"
 	// Keep the historical migration separate from permissions granted to newly issued tokens.
 	legacyReadAPITokenScope = ClaudeSubmitScope + " " + AccountsReadScope
-	DefaultAPITokenScope    = legacyReadAPITokenScope + " " + ClaudeAuthJSONUpdateScope + " " + AGYSubmitScope + " " + AGYAuthJSONUpdateScope
+	DefaultAPITokenScope    = legacyReadAPITokenScope + " " + ClaudeAuthJSONUpdateScope + " " + AGYSubmitScope + " " + AGYAuthJSONUpdateScope + " " + AGYAccountEditScope
 )
 
 var ErrInvalidAPIToken = errors.New("invalid API token")
@@ -110,7 +111,7 @@ func (s *Store) migrateAPITokenAuthJSONScope() error {
 }
 
 func apiTokenHasScope(granted, required string) bool {
-	if required != ClaudeSubmitScope && required != AccountsReadScope && required != ClaudeAuthJSONUpdateScope && required != AGYSubmitScope && required != AGYAuthJSONUpdateScope {
+	if required != ClaudeSubmitScope && required != AccountsReadScope && required != ClaudeAuthJSONUpdateScope && required != AGYSubmitScope && required != AGYAuthJSONUpdateScope && required != AGYAccountEditScope {
 		return false
 	}
 	for _, scope := range strings.Fields(granted) {

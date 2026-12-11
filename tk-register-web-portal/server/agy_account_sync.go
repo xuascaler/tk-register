@@ -69,7 +69,7 @@ func agySelection(target core.AGYSyncedAccount) supplier.Target {
 
 func validateAGYRecord(target core.AGYSyncedAccount, record *supplier.Account) error {
 	selection := agySelection(target)
-	if record == nil || selection.RecordID == "" || record.ID != selection.RecordID || !strings.EqualFold(strings.TrimSpace(record.Account), strings.TrimSpace(target.Account)) || !strings.HasPrefix(record.Plan, "agy/") || record.Plan != target.Plan {
+	if record == nil || selection.RecordID == "" || record.ID != selection.RecordID || !strings.EqualFold(strings.TrimSpace(record.Account), strings.TrimSpace(target.Account)) || !strings.HasPrefix(record.Plan, "agy/") {
 		return &supplier.Error{Code: supplier.CodeContractMismatch}
 	}
 	if target.SupplierRecordID != nil && strings.TrimSpace(*target.SupplierRecordID) != "" && record.ID != *target.SupplierRecordID {
@@ -178,11 +178,22 @@ func (a *app) processAGYPostSubmissionSync(parent context.Context, now time.Time
 		if _, e := store.AGYPostSubmissionSyncTarget(persist, *job); e != nil {
 			return e
 		}
+		var saveErr error
 		if rowErr != nil {
-			return store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, message, at)
+			saveErr = store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, message, at)
+		} else {
+			saveErr = store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second), record.Plan)
 		}
-		return store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second))
+		if saveErr != nil {
+			return saveErr
+		}
+		// Claim validation, observation and job completion commit together so a
+		// recovered attempt cannot finish after a newer result has been saved.
+		return store.FinishAGYPostSubmissionSyncJob(persist, *job, status, message, at, retryAt)
 	})
+	if err == nil {
+		return nil
+	}
 	if errors.Is(err, core.ErrPostSubmissionSyncIneligible) || errors.Is(err, core.ErrAccountIdentityChanged) {
 		status, message = "skipped", "This sync request no longer refers to the current accepted submission."
 	} else if err != nil {
@@ -194,10 +205,15 @@ func (a *app) processAGYPostSubmissionSync(parent context.Context, now time.Time
 			if _, e := store.AGYPostSubmissionSyncTarget(persist, *job); e != nil {
 				return e
 			}
-			return store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, message, at)
+			if e := store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, message, at); e != nil {
+				return e
+			}
+			return store.FinishAGYPostSubmissionSyncJob(persist, *job, status, message, at, retryAt)
 		})
 		if errors.Is(failureErr, core.ErrPostSubmissionSyncIneligible) || errors.Is(failureErr, core.ErrAccountIdentityChanged) {
 			status, message = "skipped", "This sync request no longer refers to the current accepted submission."
+		} else {
+			return failureErr
 		}
 	}
 	return finish(status, message, retryAt)
@@ -284,7 +300,7 @@ func (a *app) processScheduledAGYAccountSync(parent context.Context, now time.Ti
 			err = a.store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, agyCollectionMessage(rowErr), at)
 			failed++
 		} else {
-			err = a.store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second))
+			err = a.store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second), record.Plan)
 			if err == nil {
 				updated++
 			} else if core.IsValidationError(err) {

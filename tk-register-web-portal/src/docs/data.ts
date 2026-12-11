@@ -1,7 +1,8 @@
+import { agyEditEndpoint, sampleAGYEdit } from './agy-edit-data';
 import { t } from '../i18n';
 import { agySubmitEndpoint, sampleAGYSubmission } from './agy-data';
 import { agyAuthJSONUpdateEndpoint, sampleAGYAuthJSONUpdate } from './agy-auth-json-data';
-export type DocTopic = 'getting-started' | 'submit-account' | 'submit-agy-account' | 'account-lookup' | 'agy-account-lookup' | 'daily-usage' | 'update-auth-json' | 'update-agy-auth-json';
+export type DocTopic = 'getting-started' | 'submit-account' | 'submit-agy-account' | 'account-lookup' | 'agy-account-lookup' | 'daily-usage' | 'update-auth-json' | 'update-agy-auth-json' | 'edit-agy-account';
 export type DocSection = 'parameters' | 'example' | 'response' | 'errors';
 export type EndpointTopic = Exclude<DocTopic, 'getting-started'>;
 
@@ -17,6 +18,7 @@ export const docTopics: { id: DocTopic; label: string }[] = [
   { id: 'daily-usage', label: 'Daily usage' },
   { id: 'update-auth-json', label: 'Update Auth JSON' },
   { id: 'update-agy-auth-json', label: 'Update AGY Auth JSON' },
+  { id: 'edit-agy-account', label: 'Edit AGY account' },
 ];
 
 export const docSections: { id: DocSection; label: string }[] = [
@@ -27,6 +29,7 @@ export const docSections: { id: DocSection; label: string }[] = [
 ];
 
 export const endpoints = {
+  'edit-agy-account': agyEditEndpoint,
   'submit-agy-account': agySubmitEndpoint,
   'update-agy-auth-json': agyAuthJSONUpdateEndpoint,
   'submit-account': {
@@ -366,7 +369,7 @@ export function curlExample(topic: EndpointTopic, baseURL: string) {
     '  -H "Authorization: Bearer ${TK_REGISTER_API_TOKEN}" \\',
     "  -H 'Content-Type: application/json' \\",
     "  --data-binary @- <<'JSON'",
-    JSON.stringify(topic === 'submit-agy-account' ? sampleAGYSubmission : topic === 'update-agy-auth-json' ? sampleAGYAuthJSONUpdate : topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
+    JSON.stringify(topic === 'edit-agy-account' ? sampleAGYEdit : topic === 'submit-agy-account' ? sampleAGYSubmission : topic === 'update-agy-auth-json' ? sampleAGYAuthJSONUpdate : topic === 'daily-usage' ? sampleDailyUsage : topic === 'update-auth-json' ? sampleAuthJSONUpdate : sampleSubmission, null, 2),
     'JSON',
   ].join('\n');
 }

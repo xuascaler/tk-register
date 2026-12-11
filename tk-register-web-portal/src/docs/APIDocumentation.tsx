@@ -1,3 +1,4 @@
+import { agyEditErrors, agyEditExamples, agyEditFields, agyEditNotes, agyEditResponse, agyEditResponseFields } from './agy-edit-data';
 import { t, useLanguage } from '../i18n';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Copy, Info, KeyRound, LockKeyhole } from 'lucide-react';
@@ -155,13 +156,8 @@ function DocumentationIndex({ baseURL, onNavigate, onManageToken, onFeedback }: 
     <section className='api-docs-reference' aria-labelledby='api-docs-reference-title'>
       <div className='api-docs-section-heading'><h2 id='api-docs-reference-title'>{t("API reference")}</h2><span>{Object.keys(endpoints).length} {t("endpoints")}</span></div>
       <div className='api-docs-api-list'>
-        <EndpointLink topic='submit-account' onNavigate={onNavigate} />
-        <EndpointLink topic='submit-agy-account' onNavigate={onNavigate} />
-        <EndpointLink topic='account-lookup' onNavigate={onNavigate} />
-        <EndpointLink topic='agy-account-lookup' onNavigate={onNavigate} />
-        <EndpointLink topic='daily-usage' onNavigate={onNavigate} />
-        <EndpointLink topic='update-auth-json' onNavigate={onNavigate} />
-        <EndpointLink topic='update-agy-auth-json' onNavigate={onNavigate} />
+        {docTopics.map(item => item.id === 'getting-started' ? null :
+          <EndpointLink key={item.id} topic={item.id} onNavigate={onNavigate} />)}
       </div>
     </section>
     <BaseURL baseURL={baseURL} onFeedback={onFeedback} />
@@ -186,6 +182,7 @@ function GettingStarted({ baseURL, onNavigate, onManageToken, onFeedback }: Navi
       <p>{t('New tokens include the scopes below. Existing tokens receive Claude Auth JSON update access automatically without changing their value.')}</p>
       <AGYTokenPermissions />
       <AGYAuthJSONTokenPermissions />
+      <p>{t(agyEditNotes.permissions)}</p>
       <p>{t("The existing")} <code>accounts:read</code> {t("scope covers both Account lookup and Daily usage. A valid token with this scope already has access to the new endpoint; no new token is needed.")}</p>
       <p>{t('AGY account lookup also uses accounts:read. Existing tokens with this permission can read their own AGY accounts without regeneration or agy:submit access.')}</p>
       <p>{t("Requests using different tokens for the same user share that user’s limits.")}</p>
@@ -200,6 +197,7 @@ function GettingStarted({ baseURL, onNavigate, onManageToken, onFeedback }: Navi
           <tr><th scope='row'><DocLink topic='daily-usage' onNavigate={onNavigate}>{t("Daily usage")}</DocLink></th><td><code>accounts:read</code><p>{t("60 requests per minute per user, separate from account lookups and submissions. Up to 100 account identifiers per request.")}</p></td></tr>
           <tr><th scope='row'><DocLink topic='update-auth-json' onNavigate={onNavigate}>{t("Update Auth JSON")}</DocLink></th><td><code>claude:auth-json:update</code><p>{t("100 requests per minute per user, shared with web Auth JSON updates. Separate from account submissions.")}</p></td></tr>
           <tr><th scope='row'><DocLink topic='update-agy-auth-json' onNavigate={onNavigate}>{t('Update AGY Auth JSON')}</DocLink></th><td><code>agy:auth-json:update</code><p>{t('100 AGY Auth JSON updates per minute per user, separate from Claude updates and all submissions.')}</p></td></tr>
+          <tr><th scope='row'><DocLink topic='edit-agy-account' onNavigate={onNavigate}>{t('Edit AGY account')}</DocLink></th><td><code>agy:accounts:edit</code><p>{t('100 AGY edits per minute per user, separate from Claude operations. For rate limits, wait for Retry-After before sending another request.')}</p></td></tr>
         </tbody>
       </table>
       <p>{t("A local")} <code>429 RATE_LIMITED</code> {t("response includes")} <code>Retry-After</code> {t("in seconds. Keep")} <code>X-Request-ID</code> {t("when requesting support. Error codes are listed in each endpoint’s guide.")}</p>
@@ -211,15 +209,11 @@ function GettingStarted({ baseURL, onNavigate, onManageToken, onFeedback }: Navi
       <p>{t("Account lookup reads saved snapshots and does not refresh supplier data. Use the returned collection timestamps when displaying account status or usage.")}</p>
       <p>{t("Daily usage reads saved bills for one completed Beijing calendar day. Account availability is reported separately within a successful batch response; missing bills are not zero-cost bills.")}</p>
       <p>{t("A confirmed Auth JSON update returns")} <code>updated: true</code> {t("with")} <code>refresh_status: not_requested</code>{t(". It does not trigger extra account collections. Status and usage are collected by the existing background schedule. The returned account contains saved database data; it does not prove a post-update collection has completed. The credential write is never repeated automatically.")}</p>
+      <p>{t(agyEditNotes.confirmed)}</p>
     </section>
     <div className='api-docs-next-links'>
-      <DocLink topic='submit-account' onNavigate={onNavigate}>{t("Submit an account")} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='submit-agy-account' onNavigate={onNavigate}>{t('Submit an AGY account')} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='account-lookup' onNavigate={onNavigate}>{t("Look up an account")} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='agy-account-lookup' onNavigate={onNavigate}>{t('Look up an AGY account')} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='daily-usage' onNavigate={onNavigate}>{t("Read daily usage")} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='update-auth-json' onNavigate={onNavigate}>{t("Update Auth JSON")} <ArrowRight aria-hidden='true' /></DocLink>
-      <DocLink topic='update-agy-auth-json' onNavigate={onNavigate}>{t('Update AGY Auth JSON')} <ArrowRight aria-hidden='true' /></DocLink>
+      {docTopics.map(item => item.id === 'getting-started' ? null :
+        <DocLink key={item.id} topic={item.id} onNavigate={onNavigate}>{t(endpoints[item.id].title)} <ArrowRight aria-hidden='true' /></DocLink>)}
     </div>
   </div>;
 }
@@ -371,7 +365,32 @@ function AGYErrors({ onFeedback }: { onFeedback: CopyFeedback }) {
   </>;
 }
 
+function AGYEditParameters({ onNavigate }: Navigation) {
+  return <>
+    <div className='api-docs-auth-line'><LockKeyhole aria-hidden='true' /><span>{t('Authentication')}</span><code>Authorization: Bearer YOUR_TOKEN</code><DocLink topic='getting-started' onNavigate={onNavigate} className='api-docs-text-link'>{t('View guide')} <ArrowRight aria-hidden='true' /></DocLink></div>
+    <section className='api-docs-content-block'><h3>{t('JSON body')}</h3><p>{t(agyEditNotes.request)}</p><FieldTable fields={agyEditFields} label={t('AGY edit request fields')} showOptional /></section>
+    <section className='api-docs-content-block'><h3>{t('Preserved settings and account eligibility')}</h3><p>{t(agyEditNotes.local)}</p><p>{t(agyEditNotes.credentials)}</p><p>{t(agyEditNotes.permissions)}</p></section>
+    <details className='api-docs-disclosure'><summary>{t('Auth JSON structure')}</summary><div className='api-docs-disclosure-body'><FieldTable fields={agyAuthenticationFields} label={t('Required AGY Auth JSON fields')} /></div></details>
+  </>;
+}
+
+function AGYEditResponse({ onNavigate, onFeedback }: Navigation & { onFeedback: CopyFeedback }) {
+  return <>
+    <section className='api-docs-content-block'><h3>{t('200 · Account edited, synchronization queued')}</h3><p>{t(agyEditNotes.confirmed)}</p><CodeBlock title={t('JSON · Example response')} text={JSON.stringify(agyEditResponse, null, 2)} onFeedback={onFeedback} /><FieldTable fields={agyEditResponseFields} label={t('AGY edit response fields')} /></section>
+    <section className='api-docs-content-block'><h3>{t('After the edit')}</h3><p>{t(agyEditNotes.sync)}</p><p>{t(agyEditNotes.plan)}</p><DocLink topic='agy-account-lookup' onNavigate={onNavigate} className='api-docs-text-link'>{t('AGY account lookup')} <ArrowRight aria-hidden='true' /></DocLink></section>
+    <section className='api-docs-content-block'><h3>{t('Audit and request identifiers')}</h3><p>{t(agyEditNotes.audit)}</p><CodeBlock title={t('Response header examples')} text={'X-Request-ID: <request identifier>\nX-Account-Edit-Audit-ID: <local edit audit identifier>'} onFeedback={onFeedback} /><p>{t(agyEditNotes.unconfirmed)}</p></section>
+  </>;
+}
+
+function AGYEditErrors({ onFeedback }: { onFeedback: CopyFeedback }) {
+  return <>
+    <section className='api-docs-content-block'><h3>{t('Error responses')}</h3><p>{t('Use the HTTP status and code to handle failed requests. Do not depend on exact message wording.')}</p><CodeBlock title={t('JSON · Local error example')} text={JSON.stringify({ success: false, code: 'ACCOUNT_CHANGED', message: 'The account changed before the edit could be sent. Review its current configuration.' }, null, 2)} onFeedback={onFeedback} /><ErrorTable errors={agyEditErrors} /></section>
+    <section className='api-docs-content-block'><h3>{t('Rate limits and retries')}</h3><p>{t('100 AGY edits per minute per user, separate from Claude operations. For rate limits, wait for Retry-After before sending another request.')}</p><p>{t(agyEditNotes.retries)}</p></section>
+  </>;
+}
+
 function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }) {
+  if (topic === 'edit-agy-account') return <AGYEditParameters onNavigate={onNavigate} />;
   if (topic === 'submit-agy-account') return <AGYParameters onNavigate={onNavigate} />;
   if (topic === 'update-agy-auth-json') return <AGYAuthJSONUpdateParameters onNavigate={onNavigate} />;
   if (topic === 'daily-usage') return <>
@@ -424,13 +443,14 @@ function Parameters({ topic, onNavigate }: Navigation & { topic: EndpointTopic }
 
 function CurlExample({ topic, baseURL, onFeedback }: { topic: EndpointTopic; baseURL: string; onFeedback: CopyFeedback }) {
   return <>
-    <section className='api-docs-content-block'><h3>{topic === 'update-agy-auth-json' ? t('Update AGY Auth JSON') : topic === 'submit-agy-account' ? t('Submit an AGY account') : topic === 'agy-account-lookup' ? t('Find your submitted AGY account') : topic === 'daily-usage' ? t("Read one day of account bills") : topic === 'account-lookup' ? t("Find your submitted account") : topic === 'update-auth-json' ? t("Replace an account’s Auth JSON") : t("Submit a Claude account")}</h3>
+    <section className='api-docs-content-block'><h3>{topic === 'edit-agy-account' ? t('Edit AGY account') : topic === 'update-agy-auth-json' ? t('Update AGY Auth JSON') : topic === 'submit-agy-account' ? t('Submit an AGY account') : topic === 'agy-account-lookup' ? t('Find your submitted AGY account') : topic === 'daily-usage' ? t("Read one day of account bills") : topic === 'account-lookup' ? t("Find your submitted account") : topic === 'update-auth-json' ? t("Replace an account’s Auth JSON") : t("Submit a Claude account")}</h3>
       <p>{t("Set your personal token in your shell, then run the request. All account values and credentials below are placeholders; replace them before use")}{topic === 'submit-account' || topic === 'submit-agy-account' ? t(", including the sample dates") : ''}.</p>
       <CodeBlock title={t("Token environment variable")} text="export TK_REGISTER_API_TOKEN='YOUR_TOKEN'" onFeedback={onFeedback} />
       <CodeBlock title={t("cURL request")} text={curlExample(topic, baseURL)} onFeedback={onFeedback} />
       {topic === 'submit-agy-account' && <p>{t('Use your TK API token in the header and your Google account credentials in auth_json. The account email must match auth_json.id_token_email. No Idempotency-Key header is needed.')}</p>}
-      <p>{topic === 'update-agy-auth-json' ? t('This request updates the existing AGY account. username is your TK login email; account must match auth_json.id_token_email. Replace every Google credential and expiry placeholder. The server sends the update once and does not retry automatically. No Idempotency-Key header is required.') : topic === 'agy-account-lookup' ? t('username identifies your TK Register login. account identifies the AGY email you submitted. This GET reads saved data only and does not submit, synchronize, or contact the supplier.') : topic === 'daily-usage' ? t("Replace username with your TK Register email and accounts with your submitted Claude identifiers. Choose yesterday or an earlier date in Beijing time. The POST reads saved daily bills only; it does not submit accounts or fetch new bills.") : topic === 'account-lookup' ? t("username identifies your TK Register login. account identifies the Claude account you submitted. This request reads saved data only.") : topic === 'update-auth-json' ? t("This changes the account’s credentials at the supplier. username is your TK Register email; account and auth_json.email identify the Claude account. Replace every credential placeholder and sample timestamp. TK Register sends the write once and does not automatically retry it.") : t("The request sends account credentials and can create a real vendor submission. TK Register does not retry the request automatically.")}</p>
+      <p>{topic === 'edit-agy-account' ? t(agyEditNotes.examples) : topic === 'update-agy-auth-json' ? t('This request updates the existing AGY account. username is your TK login email; account must match auth_json.id_token_email. Replace every Google credential and expiry placeholder. The server sends the update once and does not retry automatically. No Idempotency-Key header is required.') : topic === 'agy-account-lookup' ? t('username identifies your TK Register login. account identifies the AGY email you submitted. This GET reads saved data only and does not submit, synchronize, or contact the supplier.') : topic === 'daily-usage' ? t("Replace username with your TK Register email and accounts with your submitted Claude identifiers. Choose yesterday or an earlier date in Beijing time. The POST reads saved daily bills only; it does not submit accounts or fetch new bills.") : topic === 'account-lookup' ? t("username identifies your TK Register login. account identifies the Claude account you submitted. This request reads saved data only.") : topic === 'update-auth-json' ? t("This changes the account’s credentials at the supplier. username is your TK Register email; account and auth_json.email identify the Claude account. Replace every credential placeholder and sample timestamp. TK Register sends the write once and does not automatically retry it.") : t("The request sends account credentials and can create a real vendor submission. TK Register does not retry the request automatically.")}</p>
     </section>
+    {topic === 'edit-agy-account' && agyEditExamples.map(example => <details key={example.title} className='api-docs-disclosure'><summary>{t(example.title)}</summary><div className='api-docs-disclosure-body'><CodeBlock title={t(example.title)} text={JSON.stringify(example.body, null, 2)} onFeedback={onFeedback} /></div></details>)}
     <details className='api-docs-disclosure'><summary>{t("Using a self-signed certificate")}</summary><div className='api-docs-disclosure-body'><p>{t("The examples use normal TLS certificate verification. For a deployment whose self-signed certificate you intentionally trust, you can add")} <code>--insecure</code> {t("to cURL. Omit this option when using a trusted certificate.")}</p></div></details>
   </>;
 }
@@ -622,8 +642,8 @@ function EndpointDocumentation({ topic, section, baseURL, onNavigate, onFeedback
       id={`${tabPrefix}-panel-${tab.id}`} aria-labelledby={`${tabPrefix}-tab-${tab.id}`} hidden={section !== tab.id} tabIndex={0}>
       {section === tab.id && (tab.id === 'parameters' ? <Parameters topic={topic} onNavigate={onNavigate} />
         : tab.id === 'example' ? <CurlExample topic={topic} baseURL={baseURL} onFeedback={onFeedback} />
-        : tab.id === 'response' ? topic === 'submit-agy-account' ? <AGYSubmissionResponse onFeedback={onFeedback} /> : topic === 'submit-account' ? <SubmissionResponse onFeedback={onFeedback} /> : <CurrencyDocumentation>{rate => topic === 'update-agy-auth-json' ? <AGYAuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} /> : topic === 'daily-usage' ? <DailyUsageResponse rate={rate} onFeedback={onFeedback} /> : topic === 'account-lookup' || topic === 'agy-account-lookup' ? <LookupResponse rate={rate} agy={topic === 'agy-account-lookup'} onFeedback={onFeedback} /> : <AuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} />}</CurrencyDocumentation>
-        : topic === 'update-agy-auth-json' ? <AGYAuthJSONUpdateErrors onFeedback={onFeedback} /> : topic === 'submit-agy-account' ? <AGYErrors onFeedback={onFeedback} /> : <Errors topic={topic} onFeedback={onFeedback} />)}
+        : tab.id === 'response' ? topic === 'edit-agy-account' ? <AGYEditResponse onNavigate={onNavigate} onFeedback={onFeedback} /> : topic === 'submit-agy-account' ? <AGYSubmissionResponse onFeedback={onFeedback} /> : topic === 'submit-account' ? <SubmissionResponse onFeedback={onFeedback} /> : <CurrencyDocumentation>{rate => topic === 'update-agy-auth-json' ? <AGYAuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} /> : topic === 'daily-usage' ? <DailyUsageResponse rate={rate} onFeedback={onFeedback} /> : topic === 'account-lookup' || topic === 'agy-account-lookup' ? <LookupResponse rate={rate} agy={topic === 'agy-account-lookup'} onFeedback={onFeedback} /> : <AuthJSONUpdateResponse rate={rate} onNavigate={onNavigate} onFeedback={onFeedback} />}</CurrencyDocumentation>
+        : topic === 'edit-agy-account' ? <AGYEditErrors onFeedback={onFeedback} /> : topic === 'update-agy-auth-json' ? <AGYAuthJSONUpdateErrors onFeedback={onFeedback} /> : topic === 'submit-agy-account' ? <AGYErrors onFeedback={onFeedback} /> : <Errors topic={topic} onFeedback={onFeedback} />)}
     </div>)}
   </>;
 }

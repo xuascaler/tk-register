@@ -78,7 +78,7 @@ func TestAGYProxyURLAuditAcceptedProxyAndDirectConnections(t *testing.T) {
 				t.Fatal(err)
 			}
 			account := agyOnlyAccount(t, service.Store, owner)
-			if audit.AccountID != account.ID || audit.OwnerID != owner.ID || audit.ActorID != owner.ID || audit.VendorID != account.VendorID || audit.IdentityKey != account.IdentityKey || idString(audit.SubmissionID) != result.Submission.ID || audit.ExecutionID == 0 || audit.RequestID == "" || audit.RemoteID != "860077" || audit.Source != tc.source || audit.CredentialSource != tc.credentialSource || !reflect.DeepEqual(audit.APITokenID, tokenID) || audit.Operation != "submit" || audit.Status != "accepted" || audit.FinishedAt.IsZero() {
+			if audit.AccountID != account.ID || audit.OwnerID != owner.ID || audit.ActorID != owner.ID || audit.VendorID != account.VendorID || audit.IdentityKey != account.IdentityKey || idString(audit.SubmissionID) != result.Submission.ID || audit.ExecutionID == nil || *audit.ExecutionID == 0 || audit.RequestID == "" || audit.RemoteID != "860077" || audit.Source != tc.source || audit.CredentialSource != tc.credentialSource || !reflect.DeepEqual(audit.APITokenID, tokenID) || audit.Operation != "submit" || audit.Status != "accepted" || audit.FinishedAt == nil || audit.FinishedAt.IsZero() {
 				t.Fatal("proxy audit attribution differs from submission")
 			}
 			if !strings.HasPrefix(audit.ProxyURLCiphertext, "enc:v1:") {

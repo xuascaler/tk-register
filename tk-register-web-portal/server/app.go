@@ -41,6 +41,7 @@ type app struct {
 	agyOAuthClient                     func(string) (agyOAuthClient, error)
 	agyAccountCollector                agyAccountCollector
 	agyAccountAuthEditor               agyAccountAuthEditor
+	agyAccountEditor                   agyAccountEditor
 	accountCollector                   accountCollector
 	accountPageCollector               accountPageCollector
 	accountReasonReader                accountReasonReader
@@ -146,6 +147,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == agyAccountAuthJSONAPIPath {
 		a.agyAccountAuthJSONAPI(w, r)
+		return
+	}
+	if r.URL.Path == agyAccountEditAPIPath {
+		a.agyAccountEditAPI(w, r)
 		return
 	}
 	if r.URL.Path == claudeAccountLookupAPIPath {

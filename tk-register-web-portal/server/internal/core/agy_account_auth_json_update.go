@@ -87,8 +87,8 @@ func checkAGYCredentialSubmission(tx *gorm.DB, account AGYSyncedAccount) error {
 		return ErrAccountIdentityChanged
 	}
 	var count int64
-	if err := tx.Model(&AGYSubmission{}).Where("id = ? AND user_id = ? AND vendor_id = ? AND status = ? AND remote_id = ? AND LOWER(TRIM(account)) = ? AND plan = ?",
-		*account.CurrentSubmissionID, account.UserID, account.VendorID, "accepted", *account.RemoteID, NormalizeEmail(account.Account), account.Plan).Count(&count).Error; err != nil {
+	if err := tx.Model(&AGYSubmission{}).Where("id = ? AND user_id = ? AND vendor_id = ? AND status = ? AND remote_id = ? AND LOWER(TRIM(account)) = ?",
+		*account.CurrentSubmissionID, account.UserID, account.VendorID, "accepted", *account.RemoteID, NormalizeEmail(account.Account)).Count(&count).Error; err != nil {
 		return err
 	}
 	if count != 1 {

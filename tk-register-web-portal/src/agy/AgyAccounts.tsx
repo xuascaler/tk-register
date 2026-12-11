@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, ChartNoAxesCombined, Clock3, FilePenLine, Network, Power, RefreshCw, Search } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, ChartNoAxesCombined, Clock3, FilePenLine, Network, Power, RefreshCw, Search, SquarePen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { APIError, displayError, type DisplayError, request } from '../api';
 import { t, currentLanguage, useLanguage } from '../i18n';
@@ -15,6 +15,8 @@ import type { AccountDetails, AccountPage, SyncedAccount } from '../accounts/typ
 import { localizedAgySyncMessage, syncAgyAccount } from './account-sync';
 import { readAgyAccountListReturn, useAgyAccountListNavigation } from './account-navigation';
 import AgyAuthJSONEditor from './AgyAuthJSONEditor';
+import AgyAccountEditor from './AgyAccountEditor';
+import type { AgyAccountEditResult } from './edit-account';
 import type { AgyAuthJSONResult } from './auth-json';
 import '../accounts/auth-json.css';
 import './agy-accounts.css';
@@ -182,6 +184,8 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
   const [error, setError] = useState<DisplayError>('');
   const [notice, setNotice] = useState<{ success: boolean; message: string } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [accountEditorOpen, setAccountEditorOpen] = useState(false);
+  const [editRefresh, setEditRefresh] = useState<{ accountID: string; endpoint: string; until: number } | null>(null);
   const [refreshWarning, setRefreshWarning] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [retryAt, setRetryAt] = useState(0);
@@ -203,6 +207,37 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
     const timer = window.setInterval(() => { setNow(Date.now()); if (Date.now() >= retryAt) window.clearInterval(timer); }, 1000);
     return () => window.clearInterval(timer);
   }, [retryAt]);
+  // Only read saved data while the post-edit worker observes upstream changes.
+  // This bounded polling does not create another collection or repeat the edit.
+  useEffect(() => {
+    if (!editRefresh || editRefresh.accountID !== id || editRefresh.endpoint !== endpoint || editorOpen || accountEditorOpen) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | null = null;
+    const schedule = () => {
+      if (!stopped && Date.now() < editRefresh.until) timer = setTimeout(() => void refresh(), 10_000);
+    };
+    const refresh = async () => {
+      if (stopped || Date.now() >= editRefresh.until) return;
+      if (pending.current || document.hidden) { schedule(); return; }
+      controller = new AbortController(); pending.current = controller;
+      const version = revision.current;
+      try {
+        const latest = await request<AccountDetails>(`${endpoint}/${encodeURIComponent(id)}?days=${days}`, { signal: controller.signal });
+        if (!stopped && !controller.signal.aborted && revision.current === version) setData(latest);
+      } catch {
+        // Keep confirmed edit success and the previous observation on read errors.
+      } finally {
+        if (pending.current === controller) pending.current = null;
+        controller = null; schedule();
+      }
+    };
+    schedule();
+    return () => {
+      stopped = true; clearTimeout(timer); controller?.abort();
+      if (pending.current === controller) pending.current = null;
+    };
+  }, [editRefresh, endpoint, id, days, editorOpen, accountEditorOpen]);
   async function sync() {
     if (pending.current || loading || !data?.account.current_submission_id || retryAt > Date.now()) return;
     const controller = new AbortController(); pending.current = controller; const version = revision.current;
@@ -218,10 +253,11 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
       if (!controller.signal.aborted && revision.current === version) { setError(displayError(cause)); if (cause instanceof APIError && cause.retryAfter) setRetryAt(Date.now() + cause.retryAfter * 1000); }
     } finally { if (pending.current === controller) { pending.current = null; setSyncing(false); } }
   }
-  async function credentialsSaved(result: AgyAuthJSONResult) {
-    setEditorOpen(false); setError(''); setRetryAt(0); setRefreshWarning('');
+  async function credentialsSaved(result: AgyAuthJSONResult | AgyAccountEditResult, accountEdit = false) {
+    setEditorOpen(false); setAccountEditorOpen(false); setError(''); setRetryAt(0); setRefreshWarning('');
     setData(current => current && { ...current, account: result.account || current.account });
-    setNotice({ success: true, message: result.refresh_message || 'Auth JSON updated. Account status is updated by scheduled background checks.' });
+    if (accountEdit) setEditRefresh(result.refresh_status === 'queued' ? { accountID: id, endpoint, until: Date.now() + 120_000 } : null);
+    setNotice({ success: !(accountEdit && result.refresh_status === 'unconfirmed'), message: result.refresh_message || (accountEdit ? result.refresh_status === 'unconfirmed' ? 'The supplier accepted the edit, but its local sync task could not be confirmed. Reload the account before trying again; do not automatically resend the edit.' : 'Account edited. Synchronization queued.' : 'Auth JSON updated. Account status is updated by scheduled background checks.') });
     // Updating credentials is already confirmed. Reading the saved details does
     // not trigger collection or turn a subsequent read failure into update failure.
     const controller = new AbortController(); pending.current = controller;
@@ -230,7 +266,7 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
       const latest = await request<AccountDetails>(`${endpoint}/${encodeURIComponent(id)}?days=${days}`, { signal: controller.signal });
       if (!controller.signal.aborted && revision.current === version) setData(latest);
     } catch {
-      if (!controller.signal.aborted && revision.current === version) setRefreshWarning('Auth JSON updated, but the latest page data could not be loaded. Refresh this page to try again.');
+      if (!controller.signal.aborted && revision.current === version) setRefreshWarning(accountEdit ? 'Account updated, but the latest page data could not be loaded. Refresh this page to try again.' : 'Auth JSON updated, but the latest page data could not be loaded. Refresh this page to try again.');
     } finally { if (pending.current === controller) { pending.current = null; if (!controller.signal.aborted && revision.current === version) setLoading(false); } }
   }
   const account = data?.account, snapshot = account?.snapshot;
@@ -249,13 +285,14 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
       {account.last_error && <div className='usage-stale-notice' role='status'><strong>{t('Latest update failed')}</strong><p>{snapshot ? t('Showing the last successful data from {{time}}.', { time: formatTime(account.last_success_at, data.timezone) }) : t('No data has been collected for this account yet.')}</p><ErrorPopover label={t('Sync failed')} title={t('Account synchronization failed')} className='usage-sync-error' message={localizedAgySyncMessage(account.last_error)} detail={t('Last saved attempt: {{time}}', { time: formatTime(account.last_attempt_at, data.timezone) })} /></div>}
       <div className='member-settings-tabs account-usage-tabs agy-detail-tabs' role='tablist' aria-label={t('Account information')}><button type='button' role='tab' id='agy-account-overview' aria-selected='true' aria-controls='agy-account-overview-panel'>{t('Overview')}</button><button type='button' role='tab' aria-selected='false' disabled title={t('Coming soon')}>{t('Daily usage')}</button></div>
       <div role='tabpanel' id='agy-account-overview-panel' aria-labelledby='agy-account-overview'>
-        {(admin || account.can_manage === true) && <section className='account-authentication agy-authentication' aria-label={t('Authentication')}><div className='account-auth-copy'><h2>{t('Authentication')}</h2><p>{t('Update this account’s Auth JSON when its credentials change.')}</p>{account.auth_json_updated_at && <span className='account-auth-updated'>{t('Last updated')} {formatTime(account.auth_json_updated_at, data.timezone)}</span>}{!account.current_submission_id && <span className='account-auth-updated'>{t('Available after the account submission is accepted.')}</span>}</div><div className='account-auth-actions'><button type='button' className='button pale' disabled={loading || syncing || !account.current_submission_id} onClick={() => setEditorOpen(true)}><FilePenLine aria-hidden='true' />{t('Update Auth JSON')}</button><button type='button' className='button pale' disabled><Network aria-hidden='true' />{t('Update Proxy URL')}</button><button type='button' className='button pale' disabled><Power aria-hidden='true' />{t('Take offline')}</button></div></section>}
+        {(admin || account.can_manage === true) && <section className='account-authentication agy-authentication' aria-label={t('Authentication')}><div className='account-auth-copy'><h2>{t('Authentication')}</h2><p>{t('Manage account details, credentials, and proxy.')}</p>{account.auth_json_updated_at && <span className='account-auth-updated'>{t('Last updated')} {formatTime(account.auth_json_updated_at, data.timezone)}</span>}{!account.current_submission_id && <span className='account-auth-updated'>{t('Available after the account submission is accepted.')}</span>}</div><div className='account-auth-actions'><button type='button' className='button pale' disabled={loading || syncing || !account.current_submission_id} onClick={() => setAccountEditorOpen(true)}><SquarePen aria-hidden='true' />{t('Edit account')}</button><button type='button' className='button pale' disabled={loading || syncing || !account.current_submission_id} onClick={() => setEditorOpen(true)}><FilePenLine aria-hidden='true' />{t('Update Auth JSON')}</button><button type='button' className='button pale' disabled><Network aria-hidden='true' />{t('Update Proxy URL')}</button><button type='button' className='button pale' disabled><Power aria-hidden='true' />{t('Take offline')}</button></div></section>}
         <div className='usage-metrics'><div><span>{t('Total spent')}</span><strong>{formatCost(snapshot?.cost_total_usd, 'USD')}</strong><small>{t(account.last_error && snapshot ? 'Last known cumulative total' : 'Cumulative total')}</small></div><div><span>{t('Input tokens')}</span><strong>{formatTokens(snapshot?.input_tokens_total, true)}</strong><small>{formatTokens(snapshot?.input_tokens_total)} {t('tokens')}</small></div><div><span>{t('Output tokens')}</span><strong>{formatTokens(snapshot?.output_tokens_total, true)}</strong><small>{formatTokens(snapshot?.output_tokens_total)} {t('tokens')}</small></div></div>
         <div className='usage-windows-panel'><div><UsageWindow label={t('5-hour usage')} value={snapshot?.usage_5h_percent} /><span className='usage-small'>{t('Resets')} {formatTime(snapshot?.reset_5h_at, data.timezone)}</span></div><div><UsageWindow label={t('7-day usage')} value={snapshot?.usage_7d_percent} /><span className='usage-small'>{t('Resets')} {formatTime(snapshot?.reset_7d_at, data.timezone)}</span></div></div>
         <section className='usage-trend-panel' aria-labelledby='agy-trend-title'><div className='usage-trend-heading'><div><h2 id='agy-trend-title'>{t('Cumulative usage')}</h2><p className='usage-small'>{t('Saved observations, collected every {{seconds}} seconds when enabled.', { seconds: data.interval_seconds.toLocaleString(currentLanguage()) })}</p></div><Select id='agy-date-range' label={t('Date range')} hiddenLabel value={days} onChange={setDays} disabled={syncing || loading} options={[{ value: '7', label: t('Last 7 days') }, { value: '30', label: t('Last 30 days') }, { value: '90', label: t('Last 90 days') }]} /></div><div className='usage-metric-tabs' role='group' aria-label={t('Trend metric')}>{(Object.keys(metricNames) as Metric[]).map(value => <button type='button' key={value} aria-pressed={metric === value} onClick={() => setMetric(value)}>{t(metricNames[value])}</button>)}</div>{loading ? <Loading label={t('Loading usage history…')} /> : <UsageTrend key={`${id}:${days}`} data={data} endpoint={`${endpoint}/${encodeURIComponent(id)}/snapshots`} days={days} metric={metric} />}</section>
         <section className='agy-daily-disabled' aria-disabled='true' aria-label={t('Daily usage')}><div><h2>{t('Daily usage')}</h2><p>{t('Coming soon')}</p></div><button type='button' className='button pale' disabled>{t('View daily usage')}<ArrowUpRight aria-hidden='true' /></button></section>
       </div>
       {editorOpen && <AgyAuthJSONEditor key={`${userID}:${endpoint}:${id}`} userID={userID} account={account} endpoint={endpoint} onClose={() => setEditorOpen(false)} onSaved={result => void credentialsSaved(result)} />}
+      {accountEditorOpen && <AgyAccountEditor key={`${userID}:${endpoint}:${id}:edit`} account={account} endpoint={endpoint} onClose={() => setAccountEditorOpen(false)} onSaved={result => void credentialsSaved(result, true)} />}
     </>}
   </section>;
 }

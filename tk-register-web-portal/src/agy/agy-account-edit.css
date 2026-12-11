@@ -1,0 +1,66 @@
+.agy-account-edit-dialog { width: min(690px, calc(100vw - 32px)); }
+.agy-account-edit-dialog .agy-edit-title { display: flex; align-items: center; gap: 10px; }
+.agy-account-edit-dialog .agy-edit-title > span { padding: 3px 7px; border: 1px solid var(--border); border-radius: 4px; background: #edf4fd; color: var(--navy); font-size: 11px; }
+.agy-account-edit-dialog .agy-edit-identity { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; }
+.agy-account-edit-dialog .field { min-width: 0; }
+.agy-account-edit-dialog .field > label { display: flex; align-items: center; gap: 6px; }
+.agy-account-edit-dialog .field > label svg { width: 13px; height: 13px; color: var(--muted); }
+.agy-account-edit-dialog input[readonly] { color: var(--muted); background: #f7f9fc; }
+.agy-account-edit-dialog .field-help { margin: 0; font-size: 12px; }
+.agy-account-edit-dialog .agy-edit-section { border-top: 1px solid var(--border); padding-top: 20px; margin-top: 22px; }
+.agy-account-edit-dialog .agy-edit-section h3 { margin: 0; font-size: 14px; }
+.agy-account-edit-dialog .agy-edit-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 18px; margin-top: 16px; }
+.agy-account-edit-dialog .agy-edit-full { grid-column: 1 / -1; }
+.agy-account-edit-dialog .agy-edit-optional { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: auto; }
+.agy-account-edit-dialog .agy-edit-select { position: relative; }
+.agy-account-edit-dialog .agy-edit-select select { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px 38px 10px 12px; appearance: none; color: var(--ink); background: #fff; border: 1px solid var(--field); border-radius: 7px; font: inherit; }
+.agy-account-edit-dialog .agy-edit-select select:disabled { color: var(--muted); background: #f7f9fc; }
+.agy-account-edit-dialog .agy-edit-select > svg { position: absolute; pointer-events: none; right: 12px; top: 14px; width: 16px; height: 16px; color: var(--muted); }
+.agy-account-edit-dialog .account-auth-dialog-body .agy-edit-remark { min-height: 70px; max-height: 200px; font: inherit; padding: 11px 12px; }
+.agy-account-edit-dialog .agy-edit-toggle { display: flex; align-items: center; justify-content: space-between; gap: 14px; width: 100%; min-height: 42px; padding: 0; background: transparent; border: 0; text-align: left; color: var(--ink); }
+.agy-account-edit-dialog .agy-edit-toggle strong { font-size: 14px; font-weight: 600; }
+.agy-account-edit-dialog .agy-edit-toggle > span > span { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.agy-account-edit-dialog .agy-edit-toggle > svg { width: 16px; height: 16px; color: var(--muted); flex: 0 0 auto; }
+.agy-account-edit-dialog .agy-edit-toggle[aria-expanded='true'] > svg { transform: rotate(180deg); }
+.agy-account-edit-dialog .agy-edit-secret-fields { border: 0; min-width: 0; padding: 0; margin: 18px 0 0; display: flex; flex-direction: column; gap: 20px; }
+.agy-account-edit-dialog .agy-edit-secret-fields:disabled { opacity: .55; }
+.agy-account-edit-dialog .agy-edit-auth-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.agy-account-edit-dialog .agy-edit-auth-label > label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+.agy-account-edit-dialog .account-auth-dialog-body .agy-edit-auth { min-height: 100px; max-height: 320px; padding: 11px 12px; }
+.agy-account-edit-dialog .agy-edit-secret-help { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; color: var(--muted); font-size: 12px; }
+.agy-account-edit-dialog .agy-edit-secret-help > span:first-child { display: flex; align-items: center; gap: 5px; }
+.agy-account-edit-dialog .agy-edit-secret-help svg { width: 14px; height: 14px; }
+.agy-account-edit-dialog .agy-edit-field-label { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+.agy-account-edit-dialog .agy-edit-proxy-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.agy-account-edit-dialog .agy-edit-proxy-modes label { display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--field); border-radius: 7px; padding: 11px 7px; min-height: 44px; font-size: 12px; cursor: pointer; }
+.agy-account-edit-dialog .agy-edit-proxy-modes input { width: 14px; height: 14px; min-height: 0; margin: 0; padding: 0; flex: 0 0 auto; accent-color: var(--navy); }
+.agy-account-edit-dialog .agy-edit-proxy-modes label:has(input:checked) { background: #edf4fd; border-color: #9ab9e3; color: var(--navy); }
+.agy-account-edit-dialog .agy-edit-current-proxy { display: flex; align-items: flex-start; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; margin: 3px 0 0; }
+.agy-account-edit-dialog .agy-edit-current-proxy > span { flex: 1; min-width: 0; }
+.agy-account-edit-dialog .agy-edit-current-proxy svg, .agy-account-edit-dialog .agy-edit-remove-proxy svg { width: 15px; height: 15px; flex: 0 0 auto; }
+.agy-account-edit-dialog .agy-edit-current-proxy small { font-size: 11px; }
+.agy-account-edit-dialog .agy-edit-remove-proxy { display: flex; align-items: flex-start; gap: 7px; color: #b94853; font-size: 12px; line-height: 1.6; margin: 3px 0 0; }
+.agy-account-edit-dialog .agy-edit-restricted { display: flex; align-items: flex-start; gap: 9px; border-radius: 6px; background: #f6f8fb; color: var(--muted); font-size: 12px; line-height: 1.65; margin: 14px 0 0; padding: 12px; }
+.agy-account-edit-dialog .agy-edit-restricted svg { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 2px; }
+.agy-account-edit-dialog .agy-edit-footer { justify-content: space-between; gap: 14px; }
+.agy-account-edit-dialog .agy-edit-footer > span { color: var(--muted); font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.agy-account-edit-dialog .agy-edit-footer > div { display: flex; gap: 10px; flex: 0 0 auto; }
+.agy-account-edit-dialog .agy-edit-footer .button.primary { min-width: 130px; }
+.agy-account-edit-dialog .agy-edit-discard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 16px; padding: 12px; background: #f7f9fc; border: 1px solid var(--border); border-radius: 7px; font-size: 13px; }
+.agy-account-edit-dialog .agy-edit-discard p { margin: 0; }
+.agy-account-edit-dialog .agy-edit-discard > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.agy-account-edit-dialog .agy-edit-reload, .agy-account-edit-dialog .agy-edit-uncertain { margin-top: 12px; }
+@media (max-width: 600px) {
+  .agy-account-edit-dialog { width: calc(100vw - 24px); }
+  .agy-account-edit-dialog .agy-edit-identity { grid-template-columns: 1fr; gap: 14px; }
+  .agy-account-edit-dialog .agy-edit-fields { gap: 14px 10px; }
+  .agy-account-edit-dialog .agy-edit-select select { font-size: 16px; }
+  .agy-account-edit-dialog .agy-edit-footer { flex-wrap: wrap; }
+  .agy-account-edit-dialog .agy-edit-footer > div { margin-left: auto; }
+  .agy-account-edit-dialog .agy-edit-proxy-modes { gap: 5px; }
+}
+@media (max-width: 390px) {
+  .agy-account-edit-dialog .agy-edit-fields, .agy-account-edit-dialog .agy-edit-proxy-modes { grid-template-columns: 1fr; }
+  .agy-account-edit-dialog .agy-edit-proxy-modes label { justify-content: flex-start; padding-left: 12px; }
+  .agy-account-edit-dialog .agy-edit-footer > span { flex-basis: 100%; }
+}

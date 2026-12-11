@@ -1,3 +1,4 @@
+import { agyEditDocsMessages } from './agy-edit-docs';
 import i18next from 'i18next';
 import { initReactI18next, useTranslation } from 'react-i18next';
 import { commonMessages } from './common';
@@ -18,6 +19,7 @@ import { agyLookupDocsMessages } from './agy-lookup-docs';
 import { agyAuthJSONDocsMessages } from './agy-auth-json-docs';
 import { agyAuthJSONMessages } from './agy-auth-json';
 import { agyImportRTMessages } from './agy-import-rt';
+import { agyAccountEditMessages } from './agy-account-edit';
 
 export type Language = 'zh-CN' | 'en-US';
 const preferenceKey = 'tk-register.language';
@@ -41,7 +43,7 @@ function initialLanguage(): Language {
 }
 
 // Keep existing shared translations authoritative when AGY reuses their keys.
-const chinese = { ...agyImportRTMessages, ...agyAuthJSONMessages, ...agyAuthJSONDocsMessages, ...agyLookupDocsMessages, ...agyDocsMessages, ...agyDocsDataMessages, ...agyCommonMessages, ...agySubmitMessages, ...agySubmissionMessages, ...adminMessages, ...submissionMessages, ...accountMessages, ...tokyoAccountMessages, ...tokyoSubmitMessages, ...proxyURLMessages, ...commonMessages, ...memberMessages, ...agyAccountMessages };
+const chinese = { ...agyEditDocsMessages, ...agyAccountEditMessages, ...agyImportRTMessages, ...agyAuthJSONMessages, ...agyAuthJSONDocsMessages, ...agyLookupDocsMessages, ...agyDocsMessages, ...agyDocsDataMessages, ...agyCommonMessages, ...agySubmitMessages, ...agySubmissionMessages, ...adminMessages, ...submissionMessages, ...accountMessages, ...tokyoAccountMessages, ...tokyoSubmitMessages, ...proxyURLMessages, ...commonMessages, ...memberMessages, ...agyAccountMessages };
 const language = initialLanguage();
 const instance = i18next.createInstance();
 void instance.use(initReactI18next).init({

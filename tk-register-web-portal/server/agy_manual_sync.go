@@ -80,7 +80,7 @@ func (a *app) syncAGYAccount(w http.ResponseWriter, r *http.Request, viewerID ui
 	if rowErr != nil {
 		err = a.store.RecordAGYAccountFailure(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, agyCollectionMessage(rowErr), at)
 	} else {
-		err = a.store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second))
+		err = a.store.RecordAGYAccountSnapshotWithInterval(persist, target.ID, target.IdentityKey, *target.CurrentSubmissionID, supplierAccountSnapshot(record), agyObservationTime(record, at), values.String("account_sync_timezone"), int(core.AccountSyncInterval(values)/time.Second), record.Plan)
 		if err != nil && !errors.Is(err, core.ErrAccountIdentityChanged) {
 			// Like the background collector, retain the last successful snapshot
 			// while recording a safe error for malformed or unpersistable data.
