@@ -1,0 +1,7 @@
+# Keep this directory limited to reviewed source, templates, and documentation.
+# Environment files, certificates, keys, logs, state, and backups are not source.
+/*
+!/.gitignore
+!/README.md
+!/iam-policy.template.json
+!/tk-register-deploy-cert

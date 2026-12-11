@@ -10,6 +10,7 @@
 !/nginx.conf
 !/nginx.aws.conf
 !/aws-rds-ca/
+!/certifcate/
 !/start.sh
 !/tk-register-web-portal/
 /tk-register-web-portal/node_modules

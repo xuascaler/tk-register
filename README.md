@@ -16,6 +16,7 @@ self-contained; no parent GoAPI source checkout is required.
 - `tk-register-web-portal/tests/`: frontend and integration tests.
 - `Dockerfile`, `nginx.conf`, `start.sh`: standalone HTTPS runtime.
 - `Dockerfile.aws`, `nginx.aws.conf`, `aws-rds-ca/`: AWS source-build image and public Tokyo RDS trust roots.
+- `certifcate/`: reviewed HTTPS certificate deployment hook, Route 53 IAM policy template, and [renewal operations guide](certifcate/README.md). Private runtime files remain outside Git.
 
 The production working directory is `/root/Code/tk_register`. Application source
 is under `tk-register-web-portal/`. The local `compose.yaml`, `.env`, TLS material,

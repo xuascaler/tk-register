@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Deploy only the cmdcs.ai Certbot lineage to the existing TK TLS mount."""
+
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import ssl
+import stat
+import subprocess
+import sys
+import syslog
+import tempfile
+import time
+import uuid
+
+
+LINEAGE = Path('/etc/letsencrypt/live/cmdcs.ai')
+TLS_DIR = Path('/home/ubuntu/Code/tk_register/tls')
+STATE_DIR = Path('/var/lib/tk-register-certbot')
+DOMAIN = 'cmdcs.ai'
+CONTAINER = 'tk-register'
+FILES = ('fullchain.pem', 'privkey.pem')
+CERT_RE = re.compile(br'-----BEGIN CERTIFICATE-----\s+.*?-----END CERTIFICATE-----', re.S)
+OPENSSL = '/usr/bin/openssl'
+DOCKER = '/usr/bin/docker'
+
+
+class DeployError(Exception):
+    """A deliberately credential-free error suitable for status files."""
+
+
+def command(args, label, data=None):
+    try:
+        result = subprocess.run(args, input=data, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        raise DeployError(label + ' could not complete.') from None
+    if result.returncode:
+        raise DeployError(label + ' failed.')
+    return result.stdout
+
+
+def fsync_dir(directory):
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def write_file(path, data, mode, uid=0, gid=0):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        os.fchmod(fd, mode)
+        os.fchown(fd, uid, gid)
+        with os.fdopen(fd, 'wb', closefd=False) as output:
+            output.write(data)
+            output.flush()
+            os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def read_small_file(path):
+    with path.open('rb') as source:
+        data = source.read(1024 * 1024 + 1)
+    if not data or len(data) > 1024 * 1024:
+        raise DeployError('A certificate or key file has an invalid size.')
+    return data
+
+
+def cert_fingerprint(cert_path):
+    der = command([OPENSSL, 'x509', '-in', str(cert_path), '-outform', 'DER'],
+                  'Certificate fingerprint calculation')
+    return hashlib.sha256(der).hexdigest()
+
+
+def validate_staged(staging):
+    fullchain = read_small_file(staging / 'fullchain.pem')
+    certificates = CERT_RE.findall(fullchain)
+    if not certificates or CERT_RE.sub(b'', fullchain).strip():
+        raise DeployError('The certificate chain is not valid PEM certificate data.')
+    leaf = staging / 'leaf.pem'
+    write_file(leaf, certificates[0] + b'\n', 0o600)
+    verification = [OPENSSL, 'verify', '-purpose', 'sslserver',
+                    '-verify_hostname', DOMAIN,
+                    '-CAfile', '/etc/ssl/certs/ca-certificates.crt']
+    if len(certificates) > 1:
+        chain = staging / 'chain.pem'
+        write_file(chain, b'\n'.join(certificates[1:]) + b'\n', 0o600)
+        verification += ['-untrusted', str(chain)]
+    command(verification + [str(leaf)], 'Certificate trust, domain and validity validation')
+    command([OPENSSL, 'x509', '-in', str(leaf), '-noout', '-checkend', '86400'],
+            'Certificate validity of at least 24 hours')
+    certificate_public = command([OPENSSL, 'x509', '-in', str(leaf), '-pubkey', '-noout'],
+                                 'Certificate public key extraction')
+    certificate_public = command([OPENSSL, 'pkey', '-pubin', '-outform', 'DER'],
+                                 'Certificate public key conversion', certificate_public)
+    private_public = command([OPENSSL, 'pkey', '-in', str(staging / 'privkey.pem'),
+                              '-passin', 'pass:', '-pubout', '-outform', 'DER'],
+                             'Private key public component extraction')
+    if certificate_public != private_public:
+        raise DeployError('The certificate and private key do not match.')
+    return cert_fingerprint(leaf)
+
+
+def check_listener(expected_fingerprint, strict=True):
+    if strict:
+        context = ssl.create_default_context(cafile='/etc/ssl/certs/ca-certificates.crt')
+    else:
+        # Rollback may restore the previously deployed self-signed certificate.
+        # Its exact saved fingerprint is still required; this is never a success check.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            with socket.create_connection(('127.0.0.1', 443), timeout=3) as connection:
+                with context.wrap_socket(connection, server_hostname=DOMAIN) as secure:
+                    actual = hashlib.sha256(secure.getpeercert(binary_form=True)).hexdigest()
+            if actual == expected_fingerprint:
+                return
+        except (OSError, ssl.SSLError):
+            pass
+        if time.monotonic() >= deadline:
+            raise DeployError('The local HTTPS certificate verification failed.')
+        time.sleep(0.5)
+
+
+def nginx_reload():
+    command([DOCKER, 'exec', CONTAINER, 'nginx', '-t'], 'Nginx configuration validation')
+    command([DOCKER, 'exec', CONTAINER, 'nginx', '-s', 'reload'], 'Nginx reload')
+
+
+def backup_pair():
+    backups = STATE_DIR / 'backups'
+    backups.mkdir(mode=0o700, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    backup = backups / (stamp + '-' + uuid.uuid4().hex[:8])
+    backup.mkdir(mode=0o700)
+    metadata = {}
+    for name in FILES:
+        source = TLS_DIR / name
+        info = source.stat()
+        if not stat.S_ISREG(info.st_mode):
+            raise DeployError('An existing TLS file is not a regular file.')
+        metadata[name] = (stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid)
+        write_file(backup / name, read_small_file(source), 0o600)
+    write_file(backup / 'metadata.json', json.dumps(metadata).encode(), 0o600)
+    fsync_dir(backup)
+    fsync_dir(backups)
+    return backup, metadata, cert_fingerprint(backup / 'fullchain.pem')
+
+
+def rollback_pair(backup, metadata, expected_fingerprint):
+    recovery = Path(tempfile.mkdtemp(prefix='.certbot-rollback-', dir=TLS_DIR))
+    try:
+        for name in FILES:
+            mode, uid, gid = metadata[name]
+            write_file(recovery / name, read_small_file(backup / name), mode, uid, gid)
+        for name in FILES:
+            os.replace(recovery / name, TLS_DIR / name)
+        fsync_dir(TLS_DIR)
+        nginx_reload()
+        check_listener(expected_fingerprint, strict=False)
+    finally:
+        shutil.rmtree(recovery, ignore_errors=True)
+
+
+def deploy():
+    if not TLS_DIR.is_dir() or TLS_DIR.is_symlink():
+        raise DeployError('The existing TLS mount directory is missing or is a symlink.')
+    staging = Path(tempfile.mkdtemp(prefix='.certbot-stage-', dir=TLS_DIR))
+    touched = False
+    backup = None
+    metadata = None
+    old_fingerprint = None
+    fingerprint = None
+    try:
+        # Read through Certbot's live/archive symlinks; deploy regular files.
+        for name in FILES:
+            write_file(staging / name, read_small_file(LINEAGE / name),
+                       0o644 if name == 'fullchain.pem' else 0o600)
+        fingerprint = validate_staged(staging)
+        backup, metadata, old_fingerprint = backup_pair()
+        # Keep the bind-mounted directory inode intact. Replace only its children.
+        touched = True
+        for name in FILES:
+            os.replace(staging / name, TLS_DIR / name)
+        fsync_dir(TLS_DIR)
+        nginx_reload()
+        check_listener(fingerprint, strict=True)
+        return {'success': True, 'fingerprint': fingerprint, 'error': None}
+    except Exception as exc:
+        error = str(exc) if isinstance(exc, DeployError) else 'Certificate deployment failed.'
+        result = {'success': False, 'fingerprint': fingerprint, 'error': error}
+        if touched:
+            try:
+                rollback_pair(backup, metadata, old_fingerprint)
+                result['rollback_success'] = True
+                result['active_fingerprint'] = old_fingerprint
+            except Exception:
+                result['rollback_success'] = False
+                result['error'] += ' Restoring or verifying the previous certificate failed.'
+        return result
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def report(result):
+    result['time'] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')
+    temporary = STATE_DIR / ('.deploy-status-' + uuid.uuid4().hex + '.json')
+    try:
+        write_file(temporary, (json.dumps(result, sort_keys=True) + '\n').encode(), 0o600)
+        os.replace(temporary, STATE_DIR / 'deploy-status.json')
+        fsync_dir(STATE_DIR)
+    finally:
+        temporary.unlink(missing_ok=True)
+    priority = syslog.LOG_INFO if result['success'] else syslog.LOG_ERR
+    syslog.syslog(priority, json.dumps(result, sort_keys=True))
+    print(json.dumps(result, sort_keys=True), flush=True)
+
+
+def main():
+    syslog.openlog('tk-register-certbot', syslog.LOG_PID, syslog.LOG_DAEMON)
+    if os.geteuid() != 0:
+        print('This certificate deployment hook must run as root.', file=sys.stderr)
+        return 1
+    if os.environ.get('RENEWED_LINEAGE', str(LINEAGE)) != str(LINEAGE):
+        print(json.dumps({'skipped': True}), flush=True)
+        return 0
+    try:
+        STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if STATE_DIR.is_symlink():
+            raise DeployError('The deployment state directory must not be a symlink.')
+        os.chmod(STATE_DIR, 0o700)
+        lock_fd = os.open(STATE_DIR / 'deploy.lock',
+                          os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(lock_fd, 'w') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                result = deploy()
+            except Exception as exc:
+                error = str(exc) if isinstance(exc, DeployError) else 'Certificate deployment failed.'
+                result = {'success': False, 'fingerprint': None, 'error': error}
+            report(result)
+            return 0 if result['success'] else 1
+    except Exception:
+        # Do not expose command output, certificate files, or exception text.
+        syslog.syslog(syslog.LOG_ERR, 'Certificate hook failed to initialize or persist deployment status.')
+        print('Certificate hook failed to initialize or persist deployment status.', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
