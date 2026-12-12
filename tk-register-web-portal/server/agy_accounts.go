@@ -11,7 +11,7 @@ import (
 )
 
 // Authentication, CSRF and administrator checks are performed by agyRoutes.
-// Auth JSON writes are isolated from Claude; offline and billing stay unavailable.
+// AGY account operations and daily bills are isolated from Claude.
 func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *core.User, admin bool, route string) {
 	ctx, err := a.store.WithExchangeRate(r.Context())
 	if err != nil {
@@ -71,6 +71,10 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 	account, err := a.store.AGYAccount(ctx, user.ID, id, admin)
 	if err != nil {
 		vendorFailure(w, err)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "daily-usage" && r.Method == http.MethodGet {
+		a.agyDailyUsageData(w, r, id)
 		return
 	}
 	if len(parts) == 3 && parts[1] == "sync" && r.Method == http.MethodGet {

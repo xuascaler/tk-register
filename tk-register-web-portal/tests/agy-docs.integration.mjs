@@ -319,6 +319,35 @@ try {
       assert.equal(new URL(page.url()).hash, hash);
     }
 
+    // Daily usage has a distinct AGY endpoint with unconditional model costs.
+    const dailyTopic = '#/docs/agy-daily-usage';
+    const dailyTitle = currentLanguage === 'zh-CN' ? '查询 AGY 每日用量' : 'Read AGY daily usage';
+    await page.goto(`${origin}/tk-register/#/docs`);
+    const dailyEntry = docs.locator(`.api-docs-api-row[href="${dailyTopic}"]`);
+    await expect(dailyEntry.locator('.api-docs-api-title')).toHaveText(dailyTitle);
+    await dailyEntry.click();
+    await expect(docs.locator('.api-docs-meta')).toContainText('accounts:read');
+    await expect(activePanel()).toContainText('03:30');
+    assert.deepEqual(await activePanel().locator('tbody th code').allTextContents(), ['username', 'accounts', 'date']);
+    await docs.getByRole('tab', { name: labels[currentLanguage].example, exact: true }).click();
+    const dailyCurl = await activePanel().locator('pre').filter({ hasText: 'curl --' }).innerText();
+    assert.ok(dailyCurl.includes(`${origin}/tk-register/api/v1${agyPath}/daily-usage`));
+    const dailyBody = JSON.parse(dailyCurl.match(/<<'JSON'\s*\n([\s\S]+)\nJSON\s*$/)[1]);
+    assert.deepEqual(Object.keys(dailyBody), ['username', 'accounts', 'date']);
+    await docs.getByRole('tab', { name: labels[currentLanguage].response, exact: true }).click();
+    const dailyResponse = JSON.parse(await activePanel().locator('pre').filter({ hasText: '"model_costs_enabled"' }).innerText());
+    assert.equal(dailyResponse.data.model_costs_enabled, true);
+    assert.equal(dailyResponse.data.accounts[1].cost_usd, '0.00');
+    assert.equal(dailyResponse.data.accounts[2].cost_usd, null);
+    assert.deepEqual(dailyResponse.data.accounts[1].models, []);
+    await expectFits();
+    await page.reload();
+    await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(dailyTitle);
+    assert.equal(new URL(page.url()).hash, `${dailyTopic}/response`);
+    await docs.getByRole('tab', { name: labels[currentLanguage].errors, exact: true }).click();
+    await expect(activePanel()).toContainText('INVALID_DATE');
+    await expect(activePanel()).toContainText('REQUEST_TIMEOUT');
+
     // The original Claude page and its request example keep their original contract.
     await docs.locator('.api-docs-topic-nav a[href="#/docs/submit-account"]').click();
     await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(labels[currentLanguage].claude);

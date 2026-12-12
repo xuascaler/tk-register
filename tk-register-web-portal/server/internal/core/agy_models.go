@@ -77,7 +77,7 @@ func (s *Store) EnsureAGYSchema(ctx context.Context) error {
 	if err := s.migrateAGYEditSyncJob(ctx); err != nil {
 		return err
 	}
-	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYAccountAuthJSONAudit{}, &AGYAccountProxyURLAudit{}, &AGYAccountEditAudit{}); err != nil {
+	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYAccountAuthJSONAudit{}, &AGYAccountProxyURLAudit{}, &AGYAccountEditAudit{}, &AGYAccountUsageDay{}, &AGYAccountDailyUsage{}, &AGYDailyUsageJob{}); err != nil {
 		return err
 	}
 	if err := s.DB.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&AGYAccountSyncState{AccountSyncState: AccountSyncState{ID: 1, Status: "idle"}}).Error; err != nil {

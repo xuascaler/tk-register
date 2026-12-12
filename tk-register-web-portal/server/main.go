@@ -75,6 +75,9 @@ func run() error {
 	if role == "agy-account-sync" {
 		return runAGYAccountProcess()
 	}
+	if role == "agy-daily-backfill" {
+		return runAGYDailyBackfill()
+	}
 	if role != "web" {
 		return errors.New("unsupported TK_REGISTER_PROCESS_ROLE")
 	}

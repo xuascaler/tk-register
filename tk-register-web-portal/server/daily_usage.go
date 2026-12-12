@@ -75,7 +75,7 @@ func (a *app) processDailyUsage(parent context.Context) error {
 		return err
 	}
 	const key = redisPrefix + "bill-export:lease"
-	locked, err := a.redis.SetNX(ctx, key, token, 4*time.Minute).Result()
+	locked, err := a.redis.SetNX(ctx, key, token, core.BillExportLeaseDuration).Result()
 	if err != nil {
 		return err
 	}

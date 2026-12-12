@@ -32,11 +32,16 @@ func TestDailyUsageScheduleAtThreeBeijingAndLeaseRecovery(t *testing.T) {
 	if err != nil || job == nil || job.UsageDate != "2026-11-14" {
 		t.Fatal(job, err)
 	}
-	newer, err := s.ClaimDailyUsageJob(ctx, now.Add(5*time.Minute), strings.Repeat("b", 32))
+	beforeExpiry, err := s.ClaimDailyUsageJob(ctx, now.Add(BillExportLeaseDuration-time.Second), strings.Repeat("c", 32))
+	if err != nil || (beforeExpiry != nil && beforeExpiry.ID == job.ID) {
+		t.Fatal("active job lease reclaimed before expiry", beforeExpiry, err)
+	}
+	recoveredAt := now.Add(BillExportLeaseDuration + time.Second)
+	newer, err := s.ClaimDailyUsageJob(ctx, recoveredAt, strings.Repeat("b", 32))
 	if err != nil || newer == nil || newer.ID != job.ID {
 		t.Fatal("lost job not recovered", newer, err)
 	}
-	if err = s.CompleteDailyUsage(ctx, *job, 1, 0, now); err != nil {
+	if err = s.CompleteDailyUsage(ctx, *job, 1, 0, recoveredAt); err != nil {
 		t.Fatal(err)
 	}
 	var saved DailyUsageJob
@@ -44,7 +49,7 @@ func TestDailyUsageScheduleAtThreeBeijingAndLeaseRecovery(t *testing.T) {
 	if saved.Status != "running" || saved.LeaseToken != newer.LeaseToken {
 		t.Fatal("stale worker overwrote newer lease")
 	}
-	if err = s.DeferDailyUsage(ctx, *newer, now.Add(10*time.Minute), "Waiting for supplier", true); err != nil {
+	if err = s.DeferDailyUsage(ctx, *newer, recoveredAt.Add(5*time.Minute), "Waiting for supplier", true); err != nil {
 		t.Fatal(err)
 	}
 	s.DB.First(&saved, job.ID)

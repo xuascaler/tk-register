@@ -53,6 +53,7 @@ try {
         writes.push(req.postDataJSON());
         return ok({ updated: true, audit_id: String(writes.length), sync_job_id: writes.length === 1 ? '40' : null, local_saved: writes.length === 1, refresh_status: writes.length === 1 ? 'queued' : 'unconfirmed', refresh_message: writes.length === 1 ? 'Account edited. Sync is queued; account status and plan will update after synchronization.' : 'The supplier accepted the edit, but its local sync task could not be confirmed. Reload the account before trying again; do not automatically resend the edit.', updated_at: timestamp, account: currentAccount() });
       }
+      if (method === 'GET' && /^\/(?:admin\/)?agy\/accounts\/8\/daily-usage$/.test(path)) return ok({ start_date: url.searchParams.get('start_date'), end_date: url.searchParams.get('end_date'), timezone: 'Asia/Shanghai', collection_time: '03:30', currency: 'CNY', exchange_rate_cny_per_usd: 7.2, rows: [], days: [] });
       unexpected.push(`${method} ${path}`); return route.fulfill({ status: 500, contentType: 'application/json', body: '{"success":false,"message":"Unexpected fixture call"}' });
     });
     const label = english => language === 'zh-CN' ? ({ 'Edit account': '编辑账号', 'Save changes': '保存更改' })[english] : english;

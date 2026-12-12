@@ -304,13 +304,13 @@ func (a *app) processBillExport(parent context.Context) error {
 		return err
 	}
 	const key = redisPrefix + "bill-export:lease"
-	locked, err := a.redis.SetNX(ctx, key, token, 4*time.Minute).Result()
+	locked, err := a.redis.SetNX(ctx, key, token, core.BillExportLeaseDuration).Result()
 	if err != nil || !locked {
 		return err
 	}
 	defer a.releaseDeletionLease(key, token)
 	now := time.Now().UTC()
-	job, err := a.store.ClaimBillExport(ctx, now, now.Add(4*time.Minute), token)
+	job, err := a.store.ClaimBillExport(ctx, now, now.Add(core.BillExportLeaseDuration), token)
 	if err != nil || job == nil {
 		return err
 	}

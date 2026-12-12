@@ -73,6 +73,7 @@ try {
       if (path === endpoint) return ok({ items: [own], total: 45, page: Number(url.searchParams.get('page') || 1), page_size: 20 });
       if (path === `${endpoint}/8/sync` && method === 'POST') return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'ACCOUNT_SYNC_FAILED', message: syncFailureMessage }) });
       if (path === `${endpoint}/8`) return ok({ account: own, snapshots: [snapshot], snapshot_count: 1, snapshot_page: 1, snapshot_page_size: 50, trend: Object.fromEntries(['cost_total_usd', 'input_tokens_total', 'output_tokens_total'].map(metric => [metric, [[{ snapshot_id: '1', collected_at: '2026-12-10T01:00:00Z', value: snapshot[metric] / 2 }, { snapshot_id: '2', collected_at: timestamp, value: snapshot[metric] }]]])), trend_reduced: false, interval_seconds: 300, timezone: 'Asia/Shanghai' });
+      if (method === 'GET' && /^\/(?:admin\/)?agy\/accounts\/8\/daily-usage$/.test(path)) return ok({ start_date: url.searchParams.get('start_date'), end_date: url.searchParams.get('end_date'), timezone: 'Asia/Shanghai', collection_time: '03:30', currency: 'CNY', exchange_rate_cny_per_usd: 7.2, rows: [], days: [] });
       unexpected.push(`${method} ${path}`);
       return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Unexpected mock request' }) });
     });
@@ -275,15 +276,15 @@ try {
     await page.getByRole('button', { name: own.account, exact: true }).click();
     await expect(page.getByRole('heading', { name: own.account, exact: true })).toBeVisible();
     await choose('agy-date-range', 'Last 30 days');
-    await page.getByRole('button', { name: 'Input tokens', exact: true }).click();
+    await page.locator('.usage-trend-panel').getByRole('button', { name: 'Input tokens', exact: true }).click();
     await page.getByRole('button', { name: 'View data', exact: true }).click();
     await expect(page.getByRole('table', { name: /Original collected usage values/ })).toBeVisible();
     await roundTripLanguage(async () => {
       await expect(page.getByRole('button', { name: '更新 Auth JSON', exact: true })).toBeEnabled();
-      for (const name of ['更新 Proxy URL', '下线', '查看每日用量']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
-      await expect(page.getByRole('tab', { name: '每日用量', exact: true })).toBeDisabled();
+      for (const name of ['更新 Proxy URL', '下线']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+      await expect(page.getByRole('tab', { name: '每日用量', exact: true })).toBeEnabled();
       await expect(page.locator('#agy-date-range')).toHaveText('最近 30 天');
-      await expect(page.getByRole('button', { name: '输入 Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.usage-trend-panel').getByRole('button', { name: '输入 Token', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('.usage-trend-panel table')).toBeVisible();
       await page.locator('.usage-stale-notice .account-detail-trigger').click();
       await expect(page.locator('.account-error-message')).toHaveText('供应商暂时限制了账号查询。请在 17 秒后重试。已保留上次采集的数据。');
@@ -292,10 +293,10 @@ try {
       await page.screenshot({ path: resolve(output, `${admin ? 'admin' : 'member'}-${width}-zh-detail.png`), fullPage: true });
     }, async () => {
       await expect(page.getByRole('button', { name: 'Update Auth JSON', exact: true })).toBeEnabled();
-      for (const name of ['Update Proxy URL', 'Take offline', 'View daily usage']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
-      await expect(page.getByRole('tab', { name: 'Daily usage', exact: true })).toBeDisabled();
+      for (const name of ['Update Proxy URL', 'Take offline']) await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+      await expect(page.getByRole('tab', { name: 'Daily usage', exact: true })).toBeEnabled();
       await expect(page.locator('#agy-date-range')).toHaveText('Last 30 days');
-      await expect(page.getByRole('button', { name: 'Input tokens', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.usage-trend-panel').getByRole('button', { name: 'Input tokens', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('table', { name: /Original collected usage values/ })).toBeVisible();
       await page.locator('.usage-stale-notice .account-detail-trigger').click();
       await expect(page.locator('.account-error-message')).toHaveText(savedSyncMessage);
@@ -308,9 +309,9 @@ try {
     }, async () => { await expect(page.locator('.agy-account-detail').getByText(syncFailureMessage, { exact: true })).toBeVisible(); });
     assert.equal(posts(`${endpoint}/8/sync`).length, 1, 'Changing language must not repeat a failed synchronization');
     await expect(page.locator('.usage-metrics > div').first().locator('strong')).toHaveText('10.00 $');
-    assert.equal(calls.some(call => /daily-usage|auth-json|proxy-url|deactivate/.test(call.path)), false, 'Disabled actions issued API requests');
+    assert.equal(calls.some(call => /auth-json|proxy-url|deactivate/.test(call.path)), false, 'Disabled actions issued API requests');
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
     console.log(`AGY i18n passed: ${admin ? 'administrator' : 'member + both submit methods'} ${width}px, English/Chinese, preserved drafts and page state`);
     await context.close();
   }
-} finally { await browser?.close(); await new Promise(done => server.close(done)); }
+} finally { await browser?.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }

@@ -17,6 +17,8 @@ const (
 	MaxBillExportReportBytes   = 4 << 20
 	MaxBillExportArtifactBytes = 8 << 20
 	BillExportRetention        = 7 * 24 * time.Hour
+	// Keep the shared export gate and both billing workers' job leases aligned.
+	BillExportLeaseDuration = 20 * time.Minute
 )
 
 var ErrBillExportClaimLost = errors.New("bill export worker claim is no longer valid")

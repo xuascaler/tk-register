@@ -50,6 +50,13 @@ func runAGYAccountProcess() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 	log.Print("AGY account sync worker ready")
+	dailyDone := make(chan struct{})
+	go func() {
+		defer close(dailyDone)
+		a.runAGYDailyUsage(ctx)
+	}()
 	a.runAGYAccountWorker(ctx)
+	cancel()
+	<-dailyDone
 	return nil
 }

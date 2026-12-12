@@ -124,7 +124,7 @@ func (s *Store) ClaimDailyUsageJob(ctx context.Context, now time.Time, token str
 	} else if err != nil {
 		return nil, err
 	}
-	until := now.Add(4 * time.Minute)
+	until := now.Add(BillExportLeaseDuration)
 	result := q.Where("id = ?", row.ID).Updates(map[string]any{"status": "running", "lease_token": token, "lease_until": until, "attempts": gorm.Expr("attempts + 1")})
 	if result.Error != nil || result.RowsAffected != 1 {
 		return nil, result.Error

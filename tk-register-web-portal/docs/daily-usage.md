@@ -25,13 +25,15 @@ to 90 complete days are supported. No request count is inferred from token data.
   `start_ds` and `end_ds` (YYYYMMDD). The workbook has no date column; a multi-day
   export cannot be used as daily data. Snapshot differences are not a substitute.
 - Exports share the distributed `tk-register:{tk-register}:bill-export:lease` with administrator
-  exports. A busy lease is checked again after one second without claiming a job
+  exports. The shared export lease and both workers' database job leases last
+  20 minutes and are released when processing finishes. A busy lease is checked
+  again after one second without claiming a job
   or consuming an attempt; this avoids repeatedly colliding with the administrator
   worker’s two-second idle cadence. They use the existing bill-export cooldown, independently of account
   queries. Read-only export authentication is retried using the existing client.
 - An ordinary failed job retries after 5, 10, 15, 20 and 25 minutes, up to six
   attempts. A supplier cooldown defers to its retry time without consuming a
-  failure attempt. A crashed worker can be reclaimed after its four-minute lease.
+  failure attempt. A crashed worker can be reclaimed after its 20-minute lease.
 - The worker has a three-minute budget and the supplier download a 60-second
   timeout. It never overlaps with another export while holding the shared lease.
 - The existing workbook safety limits apply (16 MiB compressed, 64 MiB expanded,

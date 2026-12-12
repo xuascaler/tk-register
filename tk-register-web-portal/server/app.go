@@ -31,6 +31,7 @@ type mailer interface {
 }
 type app struct {
 	billExporter                       billExporter
+	agyBillExporter                    agyBillExporter
 	accountRestorer                    core.AccountRestorer
 	store                              *core.Store
 	redis                              *redis.Client
@@ -144,6 +145,10 @@ func (a *app) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == agyAccountLookupAPIPath {
 		a.agyAccountLookupAPI(w, r)
+		return
+	}
+	if r.URL.Path == agyAccountDailyUsageAPIPath {
+		a.agyAccountDailyUsageAPI(w, r)
 		return
 	}
 	if r.URL.Path == agyAccountAuthJSONAPIPath {
