@@ -29,7 +29,12 @@ func (a *app) agyBillExportClient() agyBillExporter {
 
 // agyAccountRoutes has already checked current account visibility and attached
 // the current exchange rate. All AGY viewers receive the same unadjusted bill.
-func (a *app) agyDailyUsageData(w http.ResponseWriter, r *http.Request, id uint64) {
+func (a *app) agyDailyUsageData(w http.ResponseWriter, r *http.Request, id uint64, admin bool) {
+	enabled, err := a.store.AGYUserModelCostsEnabled(r.Context())
+	if err != nil {
+		internal(w)
+		return
+	}
 	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*60*60))
 	start, end := r.URL.Query().Get("start_date"), r.URL.Query().Get("end_date")
 	if start == "" && end == "" {
@@ -45,7 +50,12 @@ func (a *app) agyDailyUsageData(w http.ResponseWriter, r *http.Request, id uint6
 		vendorFailure(w, err)
 		return
 	}
-	ok(w, data)
+	visible, err := agyPersonalDailyUsage(data, admin || enabled)
+	if err != nil {
+		internal(w)
+		return
+	}
+	ok(w, visible)
 }
 
 var errAGYDailyExportBusy = errors.New("AGY daily usage export lease is busy")

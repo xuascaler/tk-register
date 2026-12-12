@@ -192,7 +192,7 @@ export default function Config({
             checked={String(value) === 'true'}
             onChange={(event) => update(setting, String(event.target.checked))}
           />
-          <span aria-hidden='true'>{setting.key === 'user_overview_model_costs_enabled' || setting.key === 'api_user_overview_model_costs_enabled' ? String(value) === 'true' ? t("Enabled") : t("Disabled") : String(value)}</span>
+          <span aria-hidden='true'>{['user_overview_model_costs_enabled', 'api_user_overview_model_costs_enabled', 'agy_user_overview_model_costs_enabled', 'agy_api_user_overview_model_costs_enabled'].includes(setting.key) ? String(value) === 'true' ? t("Enabled") : t("Disabled") : String(value)}</span>
         </label>
       );
     if (setting.options?.length)

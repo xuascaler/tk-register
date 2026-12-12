@@ -1,14 +1,15 @@
 # AGY daily usage
 
 AGY stores one unadjusted supplier bill. Members and administrators read the same
-bill for accounts they can access. No Claude Fable allocation, modified rows, or
-Accounts Overview summaries are generated. The AGY Accounts Overview landing
-page remains Coming soon.
+bill for accounts they can access. No Claude Fable allocation or modified rows
+are generated. AGY Accounts Overview aggregates the saved AGY bills and account
+states, using its own summaries and background work.
 
 ## Collection and isolation
 
-The `agy-account-sync` process runs AGY status collection and its independent
-daily bill loop. The web process owns migrations and serves saved results.
+The `agy-account-sync` process runs AGY status collection, its independent
+daily bill loop and AGY Overview summary generation. The web process owns
+migrations and serves saved results.
 AGY daily collection becomes due at **03:30 Asia/Shanghai** for the previous day;
 Claude retains its 03:00 schedule. The loop checks durable work every 30 seconds
 and recovers the latest seven due dates. Opening a page never queues collection.
@@ -63,17 +64,48 @@ exchange rate, errors and `collection_time: "03:30"`.
 
 The account detail retains its current overview, actions and cumulative trend.
 The new daily area and Daily usage tab offer Yesterday / Last 7 days / Last 30
-days, model filtering, five chart metrics, and paginated daily details. The full
+days, five chart metrics, and paginated daily details. Model filtering and model
+columns follow the AGY website setting below. The full
 tab also accepts a custom date range. All selections query saved local bills;
 there are no separate seven-day or thirty-day result caches.
 
 `POST /tk-register/api/v1/vendors/tk-register-0/agy/accounts/daily-usage` accepts
 `username`, 1–100 `accounts`, and one `date`, using `accounts:read`. It only reads
 the token owner's directly owned AGY accounts and has an independent per-user
-limit of 60 requests/minute. It always returns model costs from the sole AGY
-dataset. The in-app API documentation includes parameters, cURL, responses and
+limit of 60 requests/minute. It returns totals from the sole AGY dataset;
+per-model costs follow the independent AGY API setting below. The in-app API
+documentation includes parameters, cURL, responses and
 errors. Valid empty bills return `ok` and zero; unavailable bills return
 `no_data` and null; missing and inaccessible accounts both return `not_found`.
+
+## Overview and visibility settings
+
+Config → Overview contains two independent AGY switches, both disabled by default:
+
+- `agy_user_overview_model_costs_enabled`: shows model filters, model costs and
+  model-level usage on personal Overview and Daily usage pages. When disabled,
+  account status, total amounts and aggregate daily charts remain available.
+  Administrative AGY pages always retain model details.
+- `agy_api_user_overview_model_costs_enabled`: includes `accounts[].models` and
+  `model_totals` in the AGY daily usage API. When disabled, those fields are
+  omitted and `model_costs_enabled` is false; account and summary totals remain.
+
+Neither switch changes a Claude setting or the underlying saved bill.
+`model_usage_source` remains specific to Claude; AGY has no adjusted/raw selector.
+
+Personal Overview uses the existing recursive member scope: each direct member
+includes their descendants. Management Overview groups accounts by actual owner
+using an independent source selection. Dates default to All time, with day,
+seven-day and thirty-day presets; management also supports custom complete days.
+Selected models only filter billing data, never account counts or statuses.
+Known zero bills display zero; dates without successful collection remain gaps.
+Historical successful AGY bills before the TK submission date remain included.
+
+Overview reads `/api/agy/accounts/overview` or
+`/api/admin/agy/accounts/overview`. All-source preset reads use saved AGY summaries;
+source subsets and management custom dates aggregate locally. Reads never fetch
+supplier bills or create collection jobs. Only a pending membership-summary
+refresh enables temporary ten-second polling; ordinary pages do not poll.
 
 ## Explicit historical backfill
 

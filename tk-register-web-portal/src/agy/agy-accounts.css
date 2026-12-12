@@ -1,3 +1,6 @@
+.agy-overview-date-menu .overview-dates { grid-template-columns: minmax(0, 1fr); }
+.agy-overview-date-menu .overview-dates input[type=date] { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; }
+.agy-overview-date-menu .overview-dates input::-webkit-date-and-time-value { min-width: 0; text-align: left; }
 .agy-overview-placeholder { border: 1px solid var(--border); border-radius: 10px; padding: 64px 24px; text-align: center; color: var(--muted); }
 .agy-overview-placeholder > svg { width: 32px; height: 32px; margin-bottom: 14px; color: #7890ad; }
 .agy-overview-placeholder h2 { color: var(--navy); font-size: 20px; }

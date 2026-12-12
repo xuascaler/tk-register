@@ -15,17 +15,22 @@ test('AGY daily documentation exposes its independent batch endpoint and example
   assert.deepEqual(JSON.parse(curl.split("<<'JSON'\n")[1].split('\nJSON')[0]), sampleAGYDailyUsage);
 });
 
-test('AGY response examples always include models and distinguish zero from missing', () => {
+test('AGY response examples follow the independent API setting and distinguish zero from missing', () => {
   for (const rate of [7.2, 8, 7.123456]) {
-    const { data } = agyDailyUsageResponse(rate);
+    const totals = agyDailyUsageResponse(rate).data;
+    assert.equal(totals.model_costs_enabled, false);
+    assert.equal(Object.hasOwn(totals, 'model_totals'), false);
+    assert.ok(totals.accounts.every(account => !Object.hasOwn(account, 'models')));
+    const { data } = agyDailyUsageResponse(rate, true);
     assert.equal(data.model_costs_enabled, true);
     assert.ok(data.accounts.every(account => Array.isArray(account.models)));
+    assert.deepEqual(data.summary, totals.summary, 'The API model switch must not change amounts or availability');
     assert.equal(data.accounts[1].cost_usd, '0.00');
     assert.deepEqual(data.accounts[1].models, []);
     assert.equal(data.accounts[2].cost_usd, null);
     assert.equal(data.accounts[3].status, 'not_found');
     const cents = (amount: string) => Math.round(Number(amount) * 100);
-    assert.equal(data.model_totals.reduce((sum, model) => sum + cents(model.cost_usd), 0), cents(data.summary.cost_usd));
+    assert.equal(data.model_totals!.reduce((sum, model) => sum + cents(model.cost_usd), 0), cents(data.summary.cost_usd));
   }
   assert.equal(dailyUsageResponse(7.2).data.model_costs_enabled, false, 'Claude example remains unchanged');
 });
@@ -42,6 +47,7 @@ test('AGY daily labels and schedule are translated without changing Claude sched
   assert.equal(t('AGY daily usage'), 'AGY 每日用量');
   assert.equal(t('Yesterday'), '昨天');
   assert.match(t('Collected daily at 03:30 (Asia/Shanghai) for the previous day.'), /03:30/);
+  assert.match(t('Collected daily at 03:30 · Asia/Shanghai'), /03:30/);
   assert.match(t('Collected daily at 03:00 (Asia/Shanghai) for the previous day.'), /03:00/);
   setLanguage('en-US');
 });

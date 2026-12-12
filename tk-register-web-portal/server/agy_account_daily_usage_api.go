@@ -70,7 +70,12 @@ func (a *app) agyAccountDailyUsageAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "INVALID_DATE", "Use YYYY-MM-DD for a complete day, no later than yesterday in Beijing time.")
 		return
 	}
-	out, err := a.store.AGYAccountDailyUsageBatch(ctx, user.ID, "tk-register-0", input.Accounts, input.Date)
+	modelDetails, err := a.store.AGYAPIUserModelCostsEnabled(ctx)
+	if err != nil {
+		dailyUsageAPIUnavailable(w, ctx, err)
+		return
+	}
+	out, err := a.store.AGYAccountDailyUsageBatch(ctx, user.ID, "tk-register-0", input.Accounts, input.Date, modelDetails)
 	if err != nil {
 		dailyUsageAPIUnavailable(w, ctx, err)
 		return

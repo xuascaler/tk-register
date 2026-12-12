@@ -52,6 +52,8 @@ type settingSpec struct {
 var specs = []settingSpec{
 	{"user_overview_model_costs_enabled", "overview", "boolean", "false", "Show model costs and model-level usage on personal account pages. Management views always retain model details.", 0, 0, nil},
 	{"api_user_overview_model_costs_enabled", "overview", "boolean", "false", "Show model costs in the personal daily usage API. Independent of the personal page setting and the Accounts data source.", 0, 0, nil},
+	{"agy_user_overview_model_costs_enabled", "overview", "boolean", "false", "Show AGY model costs and model-level usage on personal account pages. Management views always retain model details.", 0, 0, nil},
+	{"agy_api_user_overview_model_costs_enabled", "overview", "boolean", "false", "Include per-model costs in the AGY Daily usage API. Disabled by default; account totals remain available. This API switch is independent of AGY website model details and Claude settings.", 0, 0, nil},
 	{"model_usage_source", "overview", "enum", "modified", "Data source for super administrators in Accounts Overview and Daily usage.", 0, 0, []string{"modified", "raw"}},
 	{"fable_trigger_percent", "daily_usage", "decimal", "19", "Allocate the combined Fable cost when its share exceeds this percentage.", 0, 100, nil},
 	{"fable_min_percent", "daily_usage", "decimal", "16", "Lower bound for the allocated Fable share on a new account day.", 0, 100, nil},

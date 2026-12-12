@@ -23,7 +23,7 @@ const timestamp = '2026-12-10T01:05:00Z';
 const snapshot = { id: '1', account_id: '8', snapshot_date: '2026-12-10', collected_at: timestamp, source_updated_at: null, account_status: 'active', upstream_status_raw: 'using', input_tokens_total: 1200000, output_tokens_total: 450000, cost_total: 72, currency: 'CNY', cost_total_usd: 10, exchange_rate_cny_per_usd: 7.2, usage_5h_percent: 26, reset_5h_at: '2026-12-10T05:00:00Z', usage_7d_percent: 42, reset_7d_at: '2026-12-14T01:00:00Z', data_source: 'website' };
 const own = { can_manage: true, id: '8', user_id: '2', user_email: 'owner@example.test', account: 'alex.morgan@example.test', plan: 'agy/pro', vendor_id: '1', vendor_name: 'TK Register 0', current_submission_id: '12', latest_submission_id: '12', latest_submitted_at: timestamp, submission_status: 'accepted', remote_id: '860077', platform_account_id: '41169', last_success_at: timestamp, last_attempt_at: timestamp, last_error: '', account_source: { id: 'myself', label: 'myself' }, snapshot };
 const submission = { id: '12', account: own.account, plan: 'agy/pro', vendor_id: '1', vendor_name: own.vendor_name, remote_id: '860077', remote_alias: 'agy-xxxx-20261210001', status: 'accepted', created_at: timestamp };
-function dailyFixture(params, mode) {
+function dailyFixture(params, mode, modelDetails = true) {
   const start = params.get('start_date'), end = params.get('end_date'), days = [], rows = [];
   const count = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
   for (let index = 0; index < count; index++) {
@@ -35,7 +35,12 @@ function dailyFixture(params, mode) {
       { date, model: 'claude-example', input_tokens: '7', output_tokens: '20', cache_read_tokens: '30', cache_write_tokens: '40', cost_cny: '18.00000000', cost_usd: 2.5 },
     );
   }
-  return { start_date: start, end_date: end, timezone: 'Asia/Shanghai', collection_time: '03:30', currency: 'CNY', exchange_rate_cny_per_usd: 7.2, model_costs_enabled: false, rows, days };
+  const daily_totals = days.filter(day => day.collected_at).map(day => {
+    const items = rows.filter(row => row.date === day.date);
+    return { date: day.date, cost_usd: items.reduce((sum, row) => sum + row.cost_usd, 0), ...Object.fromEntries(['input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens'].map(key => [key, items.reduce((sum, row) => sum + BigInt(row[key]), 0n).toString()])) };
+  });
+  return { start_date: start, end_date: end, timezone: 'Asia/Shanghai', collection_time: '03:30', currency: 'CNY', exchange_rate_cny_per_usd: 7.2, model_costs_enabled: modelDetails, ...(modelDetails ? { rows } : {}), daily_totals, days };
+
 }
 let browser;
 const passed = [];
@@ -46,7 +51,7 @@ try {
     const page = await context.newPage(), errors = [], unexpected = [], calls = [];
     const endpoint = admin ? '/admin/agy/accounts' : '/agy/accounts';
     const hash = admin ? '#/account-pool/accounts' : '#/accounts';
-    let syncCalls = 0, successes = 0, syncFailure = false, finishSync = null, dailyMode = 'full';
+    let syncCalls = 0, successes = 0, syncFailure = false, finishSync = null, dailyMode = 'full', dailyModelsEnabled = true;
     const syncFailureMessage = 'The supplier website timed out. Previously collected data is retained.';
     const readAccount = () => ({ ...own, ...(successes ? { snapshot: { ...snapshot, id: String(1 + successes), cost_total: 72 * (1 + successes), cost_total_usd: 10 * (1 + successes), collected_at: '2026-12-10T01:10:00Z' }, last_success_at: '2026-12-10T01:10:00Z' } : {}), ...(syncFailure ? { last_error: syncFailureMessage } : {}) });
     const completeSync = async () => { await expect.poll(() => typeof finishSync).toBe('function'); finishSync(); };
@@ -59,7 +64,8 @@ try {
       const ok = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ success: true, data }) });
       if (path === '/auth/status') return ok({ registration_enabled: true, password_login_enabled: true, email_code_login_enabled: true });
       if (path === '/auth/me') return ok({ user: { id: 2, email: 'owner@example.test', role: admin ? 'admin' : 'member', status: 'active', created_at: timestamp }, csrf_token: 'mock-csrf' });
-      if (path === '/members/sources' || path === '/admin/accounts/overview/sources') return ok({ sources: [{ id: 'myself', label: 'myself' }, { id: '3', label: 'child@example.test' }] });
+      if (path === '/members/sources' || path === '/admin/accounts/overview/sources' || path === '/admin/agy/accounts/overview/sources') return ok({ sources: [{ id: 'myself', label: 'myself' }, { id: '3', label: 'child@example.test' }] });
+      if (path === `${endpoint}/overview`) return ok({ summary_available: false, model_costs_enabled: !admin, start_date: '', end_date: '', earliest_date: null, timezone: 'Asia/Shanghai', collection_time: '03:30', exchange_rate_cny_per_usd: 7.2, latest_account_data: null, sources: [], rows: [], model_costs: [], daily_totals: [], days: [] });
       const account = readAccount();
       if (path === endpoint && method === 'GET') return ok({ items: [account, { ...own, id: '9', account: 'pending@example.test', platform_account_id: null, snapshot: null, last_success_at: null }, { ...own, id: '10', account: 'zero@example.test', platform_account_id: '41170', snapshot: { ...snapshot, cost_total: 0, cost_total_usd: 0 } }], total: 3, page: 1, page_size: 20 });
       if (path === `${endpoint}/8` && method === 'GET') return ok({ account, snapshots: [account.snapshot], snapshot_count: 1, snapshot_page: 1, snapshot_page_size: 50, trend: Object.fromEntries(['cost_total_usd', 'input_tokens_total', 'output_tokens_total'].map(metric => [metric, [[{ snapshot_id: '1', collected_at: '2026-12-10T01:00:00Z', value: snapshot[metric] / 2 }, { snapshot_id: '2', collected_at: timestamp, value: account.snapshot[metric] }]]])), trend_reduced: false, interval_seconds: 300, timezone: 'Asia/Shanghai' });
@@ -76,12 +82,13 @@ try {
       }
       if (path === `${admin ? '/admin' : ''}/agy/submissions/12`) return ok({ submission, executions: [] });
       if (path === (admin ? '/admin/synced-accounts' : '/accounts')) return ok({ items: [], total: 0, page: 1, page_size: 20 });
-      if (method === 'GET' && path === `${endpoint}/8/daily-usage`) return ok(dailyFixture(url.searchParams, dailyMode));
+      if (method === 'GET' && path === `${endpoint}/8/daily-usage`) return ok(dailyFixture(url.searchParams, dailyMode, admin || dailyModelsEnabled));
       unexpected.push(`${method} ${path}`); return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, message: 'Unexpected mock request' }) });
     });
     await page.goto(`${origin}/tk-register/${hash}?organization=agy`);
-    await expect(page.getByRole('heading', { name: 'Coming soon', exact: true })).toBeVisible();
-    assert.equal(calls.some(call => call.path === endpoint), false, 'Coming soon overview must not request unsupported aggregates');
+    await expect(page.getByRole('heading', { name: 'Account summary', exact: true })).toBeAttached();
+    assert.equal(calls.some(call => call.path === `${endpoint}/overview`), true, 'AGY overview must read its independent aggregate route');
+    assert.equal(calls.some(call => call.path === endpoint), false, 'Overview must not load the account list');
     await page.getByRole('tab', { name: 'Account list', exact: true }).click();
     await expect(page.getByRole('button', { name: own.account, exact: true })).toBeVisible();
     await expect(page.getByText('Account ID 41169', { exact: true })).toBeVisible();
@@ -186,6 +193,19 @@ try {
     dailyMode = 'zero';
     await daily.getByRole('button', { name: 'Last 7 days', exact: true }).click();
     await expect(daily.locator('.daily-summary strong').first()).toHaveText('0.00 $');
+    dailyMode = 'full'; dailyModelsEnabled = false;
+    await daily.getByRole('button', { name: 'Yesterday', exact: true }).click();
+    await expect(daily.locator('.daily-summary strong').first()).toHaveText('3.75 $');
+    await expect(daily.locator('.daily-summary strong').nth(1)).toHaveText('9,007,199,254,741,000');
+    if (admin) {
+      await expect(daily.locator('#daily-model-trigger')).toBeVisible();
+      await expect(daily.getByRole('columnheader', { name: 'Model', exact: true })).toBeVisible();
+    } else {
+      await expect(daily.locator('#daily-model-trigger')).toHaveCount(0);
+      await expect(daily.getByRole('columnheader', { name: 'Model', exact: true })).toHaveCount(0);
+      await expect(daily.locator('.overview-daily-chart')).toBeVisible();
+      await expect(daily.locator('.daily-table tbody tr')).toHaveCount(1);
+    }
     await expect(daily.locator('.daily-footnote')).toContainText('03:30');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'AGY daily details must fit the mobile viewport');
     assert.ok(calls.filter(call => call.path.endsWith('/daily-usage')).every(call => call.method === 'GET'), 'Daily filters only read local data');
@@ -208,7 +228,7 @@ try {
     assert.equal(new URL(page.url()).hash.includes('organization=agy'), false);
     assert.equal(calls.some(call => /auth-json|proxy-url|deactivate/.test(call.path)), false, 'Disabled controls must not issue API requests');
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, []);
-    passed.push(`${admin ? 'admin' : 'member'} ${width}px: overview, list, details, direct list/detail sync, failure/cooldown, daily ranges/models/zero/missing, disabled controls, organization routing`);
+    passed.push(`${admin ? 'admin' : 'member'} ${width}px: overview, list, details, direct list/detail sync, failure/cooldown, daily ranges/models/zero/missing/visibility, disabled controls, organization routing`);
     await context.close();
   }
   console.log(passed.join('\n'));

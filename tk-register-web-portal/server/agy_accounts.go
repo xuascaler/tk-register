@@ -19,6 +19,14 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 		return
 	}
 	r = r.WithContext(ctx)
+	if route == "agy/accounts/overview" {
+		a.serveAGYAccountsOverview(w, r, user, admin)
+		return
+	}
+	if route == "agy/accounts/overview/sources" && admin {
+		a.agyAdminOverviewSources(w, r, user.ID)
+		return
+	}
 	if route == "agy/accounts" {
 		if r.Method != http.MethodGet {
 			fail(w, 405, "METHOD_NOT_ALLOWED", "Use GET to list AGY accounts.")
@@ -74,7 +82,7 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 		return
 	}
 	if len(parts) == 2 && parts[1] == "daily-usage" && r.Method == http.MethodGet {
-		a.agyDailyUsageData(w, r, id)
+		a.agyDailyUsageData(w, r, id, admin)
 		return
 	}
 	if len(parts) == 3 && parts[1] == "sync" && r.Method == http.MethodGet {

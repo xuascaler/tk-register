@@ -402,7 +402,7 @@ function AGYDailyParameters({ onNavigate }: Navigation) {
 
 function AGYDailyResponse({ onFeedback, rate }: { onFeedback: CopyFeedback; rate: number }) {
   return <>
-    <section className='api-docs-content-block'><h3>{t('200 · Batch result')}</h3><p>{t(agyDailyUsageNotes.models)}</p><CodeBlock title={t('JSON · Model-cost response')} text={JSON.stringify(agyDailyUsageResponse(rate), null, 2)} onFeedback={onFeedback} /></section>
+    <section className='api-docs-content-block'><h3>{t('200 · Batch result')}</h3><p>{t(agyDailyUsageNotes.models)}</p><CodeBlock title={t('JSON · Totals-only response')} text={JSON.stringify(agyDailyUsageResponse(rate), null, 2)} onFeedback={onFeedback} /><CodeBlock title={t('JSON · Model-cost response')} text={JSON.stringify(agyDailyUsageResponse(rate, true), null, 2)} onFeedback={onFeedback} /></section>
     <details className='api-docs-disclosure'><summary>{t('Response fields')} <span>data</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={agyDailyUsageResponseFields} label={t('AGY daily usage response fields')} /></div></details>
     <details className='api-docs-disclosure'><summary>{t('Summary fields')} <span>data.summary</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={dailyUsageSummaryFields} label={t('Daily usage availability and totals')} /></div></details>
     <details className='api-docs-disclosure'><summary>{t('Account fields')} <span>data.accounts[]</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={agyDailyUsageAccountFields} label={t('AGY daily usage account fields')} /></div></details>

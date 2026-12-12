@@ -319,7 +319,7 @@ try {
       assert.equal(new URL(page.url()).hash, hash);
     }
 
-    // Daily usage has a distinct AGY endpoint with unconditional model costs.
+    // Daily usage has a distinct AGY endpoint and independently configurable model costs.
     const dailyTopic = '#/docs/agy-daily-usage';
     const dailyTitle = currentLanguage === 'zh-CN' ? '查询 AGY 每日用量' : 'Read AGY daily usage';
     await page.goto(`${origin}/tk-register/#/docs`);
@@ -335,11 +335,19 @@ try {
     const dailyBody = JSON.parse(dailyCurl.match(/<<'JSON'\s*\n([\s\S]+)\nJSON\s*$/)[1]);
     assert.deepEqual(Object.keys(dailyBody), ['username', 'accounts', 'date']);
     await docs.getByRole('tab', { name: labels[currentLanguage].response, exact: true }).click();
-    const dailyResponse = JSON.parse(await activePanel().locator('pre').filter({ hasText: '"model_costs_enabled"' }).innerText());
-    assert.equal(dailyResponse.data.model_costs_enabled, true);
+    const dailyExamples = activePanel().locator('pre').filter({ hasText: '"model_costs_enabled"' });
+    await expect(dailyExamples).toHaveCount(2);
+    const dailyResponse = JSON.parse(await dailyExamples.nth(0).innerText());
+    assert.equal(dailyResponse.data.model_costs_enabled, false);
+    assert.equal('models' in dailyResponse.data.accounts[0], false);
+    assert.equal('model_totals' in dailyResponse.data, false);
+    const enabledDailyResponse = JSON.parse(await dailyExamples.nth(1).innerText());
+    assert.equal(enabledDailyResponse.data.model_costs_enabled, true);
+    assert.deepEqual(enabledDailyResponse.data.summary, dailyResponse.data.summary);
+    await expect(activePanel()).toContainText('agy_api_user_overview_model_costs_enabled');
     assert.equal(dailyResponse.data.accounts[1].cost_usd, '0.00');
     assert.equal(dailyResponse.data.accounts[2].cost_usd, null);
-    assert.deepEqual(dailyResponse.data.accounts[1].models, []);
+    assert.deepEqual(enabledDailyResponse.data.accounts[1].models, []);
     await expectFits();
     await page.reload();
     await expect(docs.locator('.api-docs-detail-heading h2')).toHaveText(dailyTitle);

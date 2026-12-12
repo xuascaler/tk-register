@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,6 +12,9 @@ import (
 
 func TestAGYDailyUsageAPIOwnershipAvailabilityAndSingleDataset(t *testing.T) {
 	a, owner, cookie, _, account, collector := setupAGYAccountSync(t)
+	if err := a.store.PatchSettings(context.Background(), map[string]string{"agy_user_overview_model_costs_enabled": "true", "agy_api_user_overview_model_costs_enabled": "true"}, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	now := time.Now().UTC()
 	const date = "2026-01-05"
 	seed := func(name string, success bool, amount string) core.AGYSyncedAccount {

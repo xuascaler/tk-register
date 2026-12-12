@@ -1,10 +1,10 @@
-import { ArrowLeft, ArrowUpRight, ChartNoAxesCombined, Clock3, FilePenLine, Network, Power, RefreshCw, Search, SquarePen } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Clock3, FilePenLine, Network, Power, RefreshCw, Search, SquarePen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { APIError, displayError, type DisplayError, request } from '../api';
 import { t, currentLanguage, useLanguage } from '../i18n';
 import { ErrorNotice, Loading } from '../ui';
 import { AdminBadge } from '../admin/shared';
-import { useMemberScope } from '../members/MemberScope';
+import { MemberScopeProvider, useMemberScope } from '../members/MemberScope';
 import SourceFilter from '../members/SourceFilter';
 import Select from '../submissions/Select';
 import { AccountPagination } from '../accounts/AccountPagination';
@@ -17,6 +17,7 @@ import { readAgyAccountListReturn, useAgyAccountListNavigation } from './account
 import AgyAuthJSONEditor from './AgyAuthJSONEditor';
 import AgyAccountEditor from './AgyAccountEditor';
 import { AgyDailyUsage } from './AgyDailyUsage';
+import AgyAccountsOverview from './AgyAccountsOverview';
 import type { AgyAccountEditResult } from './edit-account';
 import type { AgyAuthJSONResult } from './auth-json';
 import '../accounts/auth-json.css';
@@ -51,7 +52,13 @@ function SubmittedTime({ value }: { value: string | null | undefined }) {
   </time>;
 }
 
-export default function AgyAccountsWorkspace({ userID, admin = false, tab, onTab, onOpen }: { userID: number; admin?: boolean; tab: 'overview' | 'list'; onTab: (value: 'overview' | 'list') => void; onOpen: (id: string) => void }) {
+type AgyWorkspaceProps = { userID: number; admin?: boolean; tab: 'overview' | 'list'; onTab: (value: 'overview' | 'list') => void; onOpen: (id: string) => void };
+export default function AgyAccountsWorkspace(props: AgyWorkspaceProps) {
+  // Management owner filters are independent of the personal recursive member scope.
+  return props.admin ? <MemberScopeProvider endpoint='/admin/agy/accounts/overview/sources'><AgyWorkspace {...props} /></MemberScopeProvider> : <AgyWorkspace {...props} />;
+}
+
+function AgyWorkspace({ userID, admin = false, tab, onTab, onOpen }: AgyWorkspaceProps) {
   useLanguage();
   return <section className='agy-accounts-workspace'>
     <div className='title-row'><div>{admin && <p className='eyebrow admin-breadcrumb'>{t('Account pool')}</p>}<h1>{t('Accounts')}</h1><p className='subtitle'>{admin ? t('All accounts, with status and usage grouped by their current owner.') : t('Your accounts and accounts available through your members.')}</p></div>{admin && <AdminBadge />}</div>
@@ -63,7 +70,7 @@ export default function AgyAccountsWorkspace({ userID, admin = false, tab, onTab
       }}>{t(value === 'overview' ? 'Overview' : 'Account list')}</button>)}
     </div>
     <div role='tabpanel' id={`agy-accounts-panel-${tab}`} aria-labelledby={`agy-accounts-tab-${tab}`}>
-      {tab === 'overview' ? <div className='agy-overview-placeholder'><ChartNoAxesCombined aria-hidden='true' /><h2>{t('Coming soon')}</h2><p>{t('AGY overview is coming soon. Account status and usage are available in the account list.')}</p><button className='button pale' onClick={() => onTab('list')}>{t('Account list')}<ArrowUpRight aria-hidden='true' /></button></div> : <AgyAccountList userID={userID} admin={admin} onOpen={onOpen} />}
+      {tab === 'overview' ? <AgyAccountsOverview admin={admin} /> : <AgyAccountList userID={userID} admin={admin} onOpen={onOpen} />}
     </div>
   </section>;
 }

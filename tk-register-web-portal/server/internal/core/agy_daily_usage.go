@@ -39,20 +39,28 @@ type AGYAccountDailyUsage struct {
 	CostCNY          string `gorm:"type:decimal(30,8);not null" json:"cost_cny"`
 }
 type AGYDailyUsageJob struct {
-	ID           uint64    `gorm:"primaryKey"`
-	VendorID     uint64    `gorm:"not null;uniqueIndex:idx_agy_daily_vendor_date"`
-	UsageDate    string    `gorm:"size:10;not null;uniqueIndex:idx_agy_daily_vendor_date"`
-	Status       string    `gorm:"size:24;not null;index:idx_agy_daily_due,priority:1"`
-	NextRunAt    time.Time `gorm:"not null;index:idx_agy_daily_due,priority:2"`
-	Attempts     int       `gorm:"not null"`
-	LeaseToken   string    `gorm:"size:64;not null"`
-	LeaseUntil   *time.Time
-	LastError    string `gorm:"size:255;not null"`
-	AccountCount int    `gorm:"not null"`
-	ReviewCount  int    `gorm:"not null"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	FinishedAt   *time.Time
+	ID                     uint64    `gorm:"primaryKey"`
+	VendorID               uint64    `gorm:"not null;uniqueIndex:idx_agy_daily_vendor_date"`
+	UsageDate              string    `gorm:"size:10;not null;uniqueIndex:idx_agy_daily_vendor_date"`
+	Status                 string    `gorm:"size:24;not null;index:idx_agy_daily_due,priority:1"`
+	NextRunAt              time.Time `gorm:"not null;index:idx_agy_daily_due,priority:2"`
+	Attempts               int       `gorm:"not null"`
+	LeaseToken             string    `gorm:"size:64;not null"`
+	LeaseUntil             *time.Time
+	LastError              string `gorm:"size:255;not null"`
+	AccountCount           int    `gorm:"not null"`
+	ReviewCount            int    `gorm:"not null"`
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	FinishedAt             *time.Time
+	OverviewState          string `gorm:"size:24;not null;default:'';index:idx_agy_overview_due"`
+	OverviewStartedAt      *time.Time
+	OverviewFinishedAt     *time.Time
+	OverviewRunToken       string `gorm:"size:64;not null;default:''"`
+	OverviewLeaseUntil     *time.Time
+	OverviewError          string `gorm:"size:255;not null;default:''"`
+	OverviewGeneratedViews int    `gorm:"not null;default:0"`
+	OverviewFailedViews    int    `gorm:"not null;default:0"`
 }
 
 func (AGYAccountUsageDay) TableName() string   { return "agy_account_usage_days" }
@@ -248,6 +256,11 @@ func (s *Store) SaveAGYDailyUsageAccount(ctx context.Context, job AGYDailyUsageJ
 }
 func (s *Store) CompleteAGYDailyUsage(ctx context.Context, job AGYDailyUsageJob, count, review int, now time.Time) error {
 	updates := map[string]any{"status": "succeeded", "lease_token": "", "lease_until": nil, "last_error": "", "account_count": count, "review_count": review, "finished_at": now}
+	// Historical backfill does not rebuild every cached view for every old day.
+	// A same-day collection retry must not retry an already failed summary build.
+	if job.UsageDate == AGYDailyUsageDueDate(now).Format("2006-01-02") {
+		updates["overview_state"] = gorm.Expr("CASE WHEN overview_state = '' THEN 'pending' ELSE overview_state END")
+	}
 	return agyDailyUpdateResult(agyDailyActiveClaim(s.DB.WithContext(ctx), job, now).Updates(updates))
 }
 

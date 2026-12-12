@@ -53,6 +53,7 @@ type app struct {
 	supplierClient                     *supplier.Client
 	accountSyncWake                    chan struct{}
 	overviewSummaryBuilder             func(context.Context, uint64, bool, string, string, time.Time) error
+	agyOverviewSummaryBuilder          func(context.Context, uint64, bool, string, string, time.Time) error
 }
 type envelope struct {
 	Success    bool   `json:"success"`

@@ -19,7 +19,7 @@ import (
 // The HTTP layer authenticates the caller, validates the date is complete, and
 // requests the sole unadjusted AGY bill dataset. All ownership and money are
 // read from one snapshot; reading never initiates collection or revises a bill.
-func (s *Store) AGYAccountDailyUsageBatch(ctx context.Context, userID uint64, vendorCode string, accounts []string, date string) (DailyUsageBatchDTO, error) {
+func (s *Store) AGYAccountDailyUsageBatch(ctx context.Context, userID uint64, vendorCode string, accounts []string, date string, modelDetails bool) (DailyUsageBatchDTO, error) {
 	var out DailyUsageBatchDTO
 	if userID == 0 {
 		return out, ErrNotFound
@@ -52,7 +52,7 @@ func (s *Store) AGYAccountDailyUsageBatch(ctx context.Context, userID uint64, ve
 		scoped := *s
 		scoped.DB = tx
 		var readErr error
-		out, readErr = scoped.readAGYAccountDailyUsageBatch(ctx, userID, vendorCode, names, date, true)
+		out, readErr = scoped.readAGYAccountDailyUsageBatch(ctx, userID, vendorCode, names, date, modelDetails)
 		return readErr
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: s.DB.Dialector.Name() != "sqlite"})
 	return out, err

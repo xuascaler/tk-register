@@ -55,7 +55,7 @@ try {
       const ok = data => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, data }) });
       if (path === '/auth/status') return ok({ registration_enabled: true, password_login_enabled: true, email_code_login_enabled: true });
       if (path === '/auth/me') return ok({ user: { id: 2, email: own.user_email, role: admin ? 'admin' : 'member', status: 'active', created_at: timestamp }, csrf_token: 'mock-csrf' });
-      if (path === '/members/sources' || path === '/admin/accounts/overview/sources') return ok({ sources: [{ id: 'myself', label: 'myself' }, { id: '3', label: 'child@example.test' }] });
+      if (path === '/members/sources' || path === '/admin/accounts/overview/sources' || path === '/admin/agy/accounts/overview/sources') return ok({ sources: [{ id: 'myself', label: 'myself' }, { id: '3', label: 'child@example.test' }] });
       if (['/vendors', '/agy/vendors'].includes(path)) return ok({ vendors: [vendor] });
       if (path === '/agy/proxy-test') {
         await new Promise(done => { finishProxy = done; }); finishProxy = null;
@@ -70,6 +70,7 @@ try {
       }
       if (path === historyEndpoint) return ok({ items: [submission], total: 45, page: Number(url.searchParams.get('page') || 1), page_size: 20 });
       if (path === `${historyEndpoint}/12`) return ok(detail);
+      if (path === `${endpoint}/overview`) return ok({ summary_available: false, model_costs_enabled: admin, start_date: '', end_date: '', earliest_date: null, timezone: 'Asia/Shanghai', collection_time: '03:30', exchange_rate_cny_per_usd: 7.2, latest_account_data: null, sources: [], rows: [], model_costs: [], daily_totals: [], days: [] });
       if (path === endpoint) return ok({ items: [own], total: 45, page: Number(url.searchParams.get('page') || 1), page_size: 20 });
       if (path === `${endpoint}/8/sync` && method === 'POST') return route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'ACCOUNT_SYNC_FAILED', message: syncFailureMessage }) });
       if (path === `${endpoint}/8`) return ok({ account: own, snapshots: [snapshot], snapshot_count: 1, snapshot_page: 1, snapshot_page_size: 50, trend: Object.fromEntries(['cost_total_usd', 'input_tokens_total', 'output_tokens_total'].map(metric => [metric, [[{ snapshot_id: '1', collected_at: '2026-12-10T01:00:00Z', value: snapshot[metric] / 2 }, { snapshot_id: '2', collected_at: timestamp, value: snapshot[metric] }]]])), trend_reduced: false, interval_seconds: 300, timezone: 'Asia/Shanghai' });
@@ -241,12 +242,13 @@ try {
     });
 
     await page.goto(`${origin}/tk-register/${accountsHash}?organization=agy`);
-    await expect(page.getByRole('heading', { name: 'Coming soon', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Account summary', exact: true })).toBeAttached();
     await roundTripLanguage(async () => {
-      await expect(page.getByRole('heading', { name: '即将上线', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '账号汇总', exact: true })).toBeAttached();
       await expect(page.getByRole('combobox', { name: '厂商', exact: true })).toHaveText('AGY');
-    }, async () => { await expect(page.getByRole('heading', { name: 'Coming soon', exact: true })).toBeVisible(); });
-    assert.equal(calls.some(call => call.path === endpoint), false, 'Overview must not query unsupported account aggregates');
+    }, async () => { await expect(page.getByRole('heading', { name: 'Account summary', exact: true })).toBeAttached(); });
+    assert.equal(calls.some(call => call.path === `${endpoint}/overview`), true, 'Overview must use the independent AGY endpoint');
+    assert.equal(calls.some(call => call.path === endpoint), false, 'Overview must not fetch the account list');
     await page.getByRole('tab', { name: 'Account list', exact: true }).click();
     await expect(page.getByRole('button', { name: own.account, exact: true })).toBeVisible();
     await page.getByRole('searchbox', { name: 'Search accounts', exact: true }).fill('agy');

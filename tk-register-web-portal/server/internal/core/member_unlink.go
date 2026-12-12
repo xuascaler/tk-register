@@ -44,6 +44,9 @@ func invalidateMemberVisibility(tx *gorm.DB, parentID uint64) error {
 		if err := tx.Omit("User").Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}}, DoUpdates: clause.AssignmentColumns([]string{"visibility_version", "requested_at", "retry_after"})}).Create(&requests).Error; err != nil {
 			return err
 		}
+		if err := enqueueAGYOverviewRefresh(tx, viewers, now); err != nil {
+			return err
+		}
 	}
 	return nil
 }
