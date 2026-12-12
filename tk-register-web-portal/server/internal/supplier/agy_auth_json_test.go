@@ -318,9 +318,8 @@ func TestAGYAuthJSONLegacyRegistrationMissingDoesNotDispatchUpdate(t *testing.T)
 				t.Fatal("missing or invalid registration date reached the write guard")
 				return nil
 			}}
-			if _, err := c.CheckAGYAuthJSON(context.Background(), "supplier-user", "private-password-中文", target); err != nil {
-				t.Fatalf("legacy account lookup must still work: %v", err)
-			}
+			_, preflightErr := c.CheckAGYAuthJSON(context.Background(), "supplier-user", "private-password-中文", target)
+			requireSupplierCode(t, preflightErr, want)
 			_, err := c.UpdateAGYAuthJSON(context.Background(), "supplier-user", "private-password-中文", target, json.RawMessage(agyUpdateTestJSON))
 			requireSupplierCode(t, err, want)
 		})

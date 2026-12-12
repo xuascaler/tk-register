@@ -40,7 +40,7 @@ test('AGY edit response documents a persisted job without implying a fresh obser
   assert.match(agyEditResponse.data.sync_job_id, /^[1-9]\d*$/);
   assert.equal(agyEditResponse.data.account, null);
   assert.doesNotMatch(JSON.stringify(agyEditResponse), /access_token|refresh_token|auth_json|proxy_url|ciphertext/);
-  assert.equal(agyAuthJSONUpdateResponse(7.2).data.refresh_status, 'not_requested', 'Standalone credential update contract stays unchanged');
+  assert.deepEqual(agyAuthJSONUpdateResponse(7.2).data, { updated: true }, 'Standalone credential update returns confirmation only');
   assert.equal(agyEditErrors.find(error => error.code === 'ACCOUNT_EDIT_UNCONFIRMED')?.status, '409 / 504');
   assert.equal(agyEditErrors.find(error => error.code === 'ACCOUNT_EDIT_NO_CHANGES')?.status, '400');
   assert.equal(agyEditErrors.find(error => error.code === 'REGISTRATION_DATE_REQUIRED')?.status, '400');

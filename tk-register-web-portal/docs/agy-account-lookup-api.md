@@ -50,11 +50,12 @@ parameters and no body. The full raw query string is limited to 4,096 bytes;
 internal Unicode whitespace or control characters. URL-encode both values,
 including `+` as `%2B` when it is part of an email address.
 
-Replace the base URL and both sample addresses with your own values. Set
-`TK_REGISTER_API_TOKEN` to the personal token in your shell.
+The example uses the Tokyo TK service at `https://cmdcs.ai`. Replace both sample
+addresses with your own values, and change the base URL only when using another
+deployment. Set `TK_REGISTER_API_TOKEN` to the personal token in your shell.
 
 ```sh
-TK_REGISTER_BASE_URL='https://3.113.247.47:8443'
+TK_REGISTER_BASE_URL='https://cmdcs.ai'
 
 curl --silent --show-error --include --get \
   "${TK_REGISTER_BASE_URL}/tk-register/api/v1/vendors/tk-register-0/agy/accounts/lookup" \
@@ -65,10 +66,10 @@ curl --silent --show-error --include --get \
 ```
 
 `--get` places the encoded values in the query string, not a request body. No
-`Content-Type` or `Idempotency-Key` header is needed. Use a trusted HTTPS
-certificate or provide the deployment's CA with `--cacert /path/to/ca.pem`.
-For an intentional test against an existing self-signed IP deployment,
-`--insecure` (`-k`) disables certificate verification for that request.
+`Content-Type` or `Idempotency-Key` header is needed. The Tokyo domain uses a
+trusted HTTPS certificate; keep certificate verification enabled and do not add
+`--insecure` (`-k`). For another deployment using a private CA, provide its CA
+certificate with `--cacert /path/to/ca.pem`.
 
 ## Successful response
 

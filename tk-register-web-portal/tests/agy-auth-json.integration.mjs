@@ -26,6 +26,7 @@ try {
   async function open(role, account, width = 1280, zh = false) {
     const context = await browser.newContext({ viewport: { width, height: 1000 }, locale: zh ? 'zh-CN' : 'en-US' });
     const page = activePage = await context.newPage();
+    await page.clock.install();
     await page.addInitScript(language => localStorage.setItem('tk-register.language', language), zh ? 'zh-CN' : 'en-US');
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', dialog => dialog.accept());
@@ -74,6 +75,7 @@ try {
   async function finish(test, dialog, mode) {
     const name = test.text.update;
     const writes = (await state()).writes;
+    const getCount = calls.filter(call => call.method === 'GET').length;
     await dialog.getByRole('button', { name, exact: true }).click();
     await expect(dialog.getByRole('button', { name: test.text.back, exact: true })).toBeVisible();
     await expect(dialog.getByRole('heading', { name: test.text.success, exact: true })).toBeVisible();
@@ -81,11 +83,14 @@ try {
     const latest = await state();
     assert.equal(latest.writes, writes + 1);
     const audit = latest.updates.at(-1);
-    assert.equal(audit.source, 'web'); assert.equal(audit.credential_source, mode); assert.equal(audit.operation, 'update');
+    assert.equal(audit.source, 'web'); assert.equal(audit.credential_source, mode === 'rt' ? 'refresh_token' : mode); assert.equal(audit.operation, 'update');
     assert.equal(audit.status, 'updated'); assert.equal(audit.encrypted, true);
     await test.screenshot(`${mode}-${test.text.update.startsWith('更新') ? 'zh-mobile' : 'en-desktop'}-success.png`);
     await dialog.getByRole('button', { name: test.text.back, exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    await test.page.clock.fastForward(125_000);
+    await test.page.waitForLoadState('networkidle');
+    assert.equal(calls.filter(call => call.method === 'GET').length, getCount, 'Successful credential update and closing the modal never refresh or poll account data');
     await expect(test.page.locator('.usage-detail-title .usage-status')).toHaveText(test.text.update.startsWith('更新') ? '登录失败' : 'Login failed');
     return audit;
   }
@@ -154,6 +159,82 @@ try {
     results.push({ scenario: 'admin mobile Chinese file update', passed: true });
   }
 
+  // RT: one click obtains credentials and updates the current account. No flow is stored.
+  {
+    const test = await open('owner', 'rt-proxy@example.com');
+    let dialog = await test.edit();
+    await dialog.getByRole('tab', { name: 'Update with RT', exact: true }).click();
+    await expect(dialog.getByLabel('Account’s saved proxy', { exact: true })).toHaveValue(/8\.8\.8\.8:8080/);
+    const masked = await dialog.getByLabel('Account’s saved proxy', { exact: true }).inputValue();
+    assert(!masked.includes('proxy-password'));
+    await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
+    await expect(dialog.getByText('Connected · Exit IP 8.8.8.8', { exact: true })).toBeVisible();
+    const token = dialog.getByLabel('Refresh Token', { exact: true });
+    await token.fill('rt:wrong-email@example.com');
+    const writes = (await state()).writes;
+    await dialog.getByRole('button', { name: test.text.update, exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('email must match');
+    assert.equal((await state()).writes, writes, 'A different Google account cannot update the target');
+    await token.fill('rt:rt-proxy@example.com');
+    await expect(token).toHaveAttribute('type', 'password');
+    await dialog.getByRole('button', { name: 'Show refresh token', exact: true }).click();
+    await expect(token).toHaveAttribute('type', 'text');
+    await dialog.getByRole('button', { name: 'Hide refresh token', exact: true }).click();
+    await test.screenshot('rt-saved-proxy-en-desktop.png');
+    await finish(test, dialog, 'rt');
+    const sent = calls.filter(call => call.method === 'POST' && call.path.endsWith(`/${accounts.get('rt-proxy@example.com')}/auth-json/rt`)).at(-1);
+    assert.deepEqual(sent.body, { refresh_token: 'rt:rt-proxy@example.com', proxy_mode: 'saved' });
+    let latest = await state();
+    assert.deepEqual(latest.rt_requests.at(-1), { account: 'rt-proxy@example.com', has_proxy: true, proxy_host: '8.8.8.8:8080' });
+    const storage = await test.page.evaluate(() => JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } }));
+    assert(!storage.includes('rt:rt-proxy@example.com') && !storage.includes('proxy-password'));
+    dialog = await test.edit();
+    await dialog.getByRole('tab', { name: 'Update with RT', exact: true }).click();
+    await expect(dialog.getByLabel('Refresh Token', { exact: true })).toHaveValue('');
+    await expect(dialog.getByLabel('Account’s saved proxy', { exact: true })).toHaveValue(masked);
+    await dialog.getByRole('button', { name: 'Direct connection', exact: true }).click();
+    await dialog.getByLabel('Refresh Token', { exact: true }).fill('rt:rt-proxy@example.com');
+    await finish(test, dialog, 'rt');
+    latest = await state();
+    assert.deepEqual(latest.rt_requests.at(-1), { account: 'rt-proxy@example.com', has_proxy: false, proxy_host: '' });
+    const direct = calls.filter(call => call.method === 'POST' && call.path.endsWith(`/${accounts.get('rt-proxy@example.com')}/auth-json/rt`)).at(-1);
+    assert.deepEqual(direct.body, { refresh_token: 'rt:rt-proxy@example.com', proxy_mode: 'direct' });
+    dialog = await test.edit();
+    await dialog.getByRole('tab', { name: 'Update with RT', exact: true }).click();
+    await expect(dialog.getByLabel('Account’s saved proxy', { exact: true })).toHaveValue(masked);
+    await test.context.close();
+    results.push({ scenario: 'RT matching identity, saved proxy, direct override, one-click update and clean reopening', passed: true });
+  }
+
+  {
+    const test = await open('owner', 'rt@example.com', 393, true);
+    const dialog = await test.edit();
+    await dialog.getByRole('tab', { name: '通过 RT 更新', exact: true }).click();
+    await expect(dialog.getByText('此账号原来使用直连。', { exact: true })).toBeVisible();
+    await dialog.getByRole('button', { name: '临时代理', exact: true }).click();
+    await dialog.getByLabel('临时代理 URL', { exact: true }).fill('http://temporary-user:temporary-password@1.1.1.1:8888');
+    await dialog.getByRole('button', { name: '测试连接', exact: true }).click();
+    await expect(dialog.getByText('已连接 · 出口 IP 8.8.8.8', { exact: true })).toBeVisible();
+    await dialog.getByLabel('刷新令牌', { exact: true }).fill('invalid-rt');
+    const writes = (await state()).writes;
+    await dialog.getByRole('button', { name: test.text.update, exact: true }).click();
+    await expect(dialog.getByRole('alert')).toBeVisible();
+    assert.equal((await state()).writes, writes, 'Google rejection does not write credentials');
+    await dialog.getByLabel('刷新令牌', { exact: true }).fill('rt:rt@example.com');
+    await test.screenshot('rt-custom-proxy-zh-mobile.png');
+    await finish(test, dialog, 'rt');
+    const latest = await state();
+    assert.deepEqual(latest.rt_requests.at(-1), { account: 'rt@example.com', has_proxy: true, proxy_host: '1.1.1.1:8888' });
+    const sent = calls.filter(call => call.method === 'POST' && call.path.endsWith(`/${accounts.get('rt@example.com')}/auth-json/rt`)).at(-1);
+    assert.deepEqual(sent.body, { refresh_token: 'rt:rt@example.com', proxy_mode: 'custom', proxy_url: 'http://temporary-user:temporary-password@1.1.1.1:8888' });
+    const reopened = await test.edit();
+    await reopened.getByRole('tab', { name: '通过 RT 更新', exact: true }).click();
+    await expect(reopened.getByText('此账号原来使用直连。', { exact: true })).toBeVisible();
+    await expect(reopened.getByLabel('刷新令牌', { exact: true })).toHaveValue('');
+    await test.context.close();
+    results.push({ scenario: 'RT Chinese mobile, temporary proxy, failed exchange, original direct connection preserved', passed: true });
+  }
+
   {
     const test = await open('owner', 'locked@example.com');
     const dialog = await test.edit();
@@ -202,9 +283,10 @@ try {
   }
 
   const final = await state();
-  assert.equal(final.writes, baseline.writes + 4);
+  assert.equal(final.writes, baseline.writes + 7);
   assert.equal(final.flow_exchanges, baseline.flow_exchanges + 2);
-  for (const key of ['submissions', 'snapshots', 'proxy_audits', 'sync_jobs', 'collections']) assert.equal(final[key], baseline[key], `${key} remains unchanged`);
+  for (const key of ['submissions', 'snapshots', 'proxy_audits', 'collections']) assert.equal(final[key], baseline[key], `${key} remains unchanged`);
+  assert.equal(final.sync_jobs, baseline.sync_jobs + 6, 'Every confirmed credential update persists one synchronization task');
   assert(!calls.some(call => /\/sync$|\/submissions(?:\/|$)/.test(call.path) && call.method === 'POST'));
   assert(!calls.some(call => call.bearer), 'Web editor uses session/CSRF, not an API token');
   assert.deepEqual(unexpected, []); assert.deepEqual(errors, []);

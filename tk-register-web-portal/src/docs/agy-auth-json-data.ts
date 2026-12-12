@@ -8,13 +8,17 @@ export const agyAuthJSONUpdateEndpoint = {
   description: 'Replace an owned AGY account’s Google authentication data.',
   scope: 'agy:auth-json:update',
   limit: '100 requests / minute',
-  note: 'Updates an existing accepted AGY account. It preserves the supplier’s current registration date, plan, plan dates, registration location, notes, and proxy. If the registration date is missing, first add the actual date through Edit account. No new submission or extra synchronization is created. A confirmed credential update does not guarantee that the account is active.',
+  note: 'Updates an existing accepted AGY account. It preserves the supplier’s current registration date, plan, plan dates, registration location, notes, and proxy. If the registration date is missing, first add the actual date through Edit account. A successful update creates a background synchronization task without creating a new submission. The response returns only the update result. A confirmed credential update does not guarantee that the account is active.',
 } as const;
 
 export const agyAuthJSONUpdateFields: FieldDefinition[] = [
   { name: 'username', type: 'string', required: true, description: 'Your TK Register login email: a valid ASCII email address of at most 50 bytes. It must match the token’s owner, including when that user is an administrator.' },
   { name: 'account', type: 'string', required: true, description: 'The submitted AGY account email, not its alias, Return ID, or platform account ID. Maximum 254 UTF-8 bytes after trimming; no internal Unicode whitespace or control characters.' },
   { name: 'auth_json', type: 'object | string', required: true, description: 'The complete replacement AGY authentication object, or a string containing its JSON. Maximum 1 MiB. id_token_email must match account after normalization. Partial updates are not supported; additional authentication fields are preserved.' },
+];
+
+export const agyAuthJSONUpdateResponseFields: FieldDefinition[] = [
+  { name: 'updated', type: 'boolean', required: true, description: 'true confirms that the supplier accepted the replacement credentials. Account status and usage are collected separately in the background.' },
 ];
 
 export const agyAuthJSONUpdateErrors: ErrorDefinition[] = [
@@ -35,7 +39,7 @@ export const agyAuthJSONUpdateErrors: ErrorDefinition[] = [
   { status: '502', code: 'AUTH_JSON_UPDATE_REJECTED', description: 'The supplier explicitly rejected the replacement credentials. The error response does not include its credential-bearing body.' },
   { status: '502', code: 'AUTH_JSON_LOGIN_FAILED / AUTH_JSON_UNAVAILABLE', description: 'Supplier login, connection, or response processing failed. No update was confirmed. Contact an administrator if the issue persists.' },
   { status: '503', code: 'SYNC_NOT_CONFIGURED / UNAVAILABLE', description: 'Supplier website login has not been configured, or a required local service is unavailable.' },
-  { status: '504', code: 'AUTH_JSON_UPDATE_UNCONFIRMED', description: 'The write may have reached the supplier, but its result could not be confirmed. The audit outcome is unknown. Check the account before a manual retry; do not retry automatically.' },
+  { status: '503 / 504', code: 'AUTH_JSON_UPDATE_UNCONFIRMED', description: 'The supplier write or its local audit and synchronization task could not be confirmed. The credentials may already have changed. Contact an administrator with X-Request-ID before another update; do not retry automatically.' },
 ];
 
 export const sampleAGYAuthJSONUpdate = {

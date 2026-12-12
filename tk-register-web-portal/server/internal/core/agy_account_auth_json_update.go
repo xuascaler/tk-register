@@ -249,7 +249,7 @@ func (s *Store) BeginAGYAuthJSONUpdate(ctx context.Context, target AGYSyncedAcco
 	if len(credentialSources) == 1 {
 		credentialSource = credentialSources[0]
 	}
-	if !enumValue(credentialSource, "json", "oauth") || source == "api" && credentialSource != "json" {
+	if !enumValue(credentialSource, "json", "oauth", "refresh_token") || source == "api" && credentialSource != "json" {
 		return audit, validationErrorf("invalid AGY auth update attribution")
 	}
 	if actor == 0 || (source == "api" && actor != target.UserID) || requestID == "" || len(requestID) > 64 ||
@@ -328,7 +328,8 @@ func (s *Store) CheckAGYAuthJSONUpdate(ctx context.Context, target AGYSyncedAcco
 
 // FinishAGYAuthJSONUpdate preserves the dispatched operation's outcome even when
 // the local binding changed. Only a current, newest successful update may stamp
-// account metadata; snapshots, submissions, proxy audits and sync jobs stay intact.
+// account metadata and enqueue observations. The audit and job commit together;
+// snapshots, submissions and proxy audits stay intact.
 func (s *Store) FinishAGYAuthJSONUpdate(ctx context.Context, audit AGYAccountAuthJSONAudit, status, recordID, code string, at time.Time) (bool, error) {
 	if !enumValue(status, "updated", "rejected", "unknown", "failed") || at.IsZero() || len(code) > 80 || strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") != "" ||
 		((recordID != "" || status == "updated") && !validSupplierRecordID(recordID)) {
@@ -354,20 +355,25 @@ func (s *Store) FinishAGYAuthJSONUpdate(ctx context.Context, audit AGYAccountAut
 			current.CurrentSubmissionID != nil && *current.CurrentSubmissionID == saved.SubmissionID && current.RemoteID != nil && *current.RemoteID == saved.RemoteID
 		if currentIdentity {
 			var newer int64
-			if err := tx.Model(&AGYAccountAuthJSONAudit{}).Where("account_id = ? AND identity_key = ? AND operation = ? AND status = ? AND id > ?", current.ID, saved.IdentityKey, "update", "updated", saved.ID).Count(&newer).Error; err != nil {
+			if err := agyEditScope(tx.Model(&AGYAccountAuthJSONAudit{}), current).Where("operation = ? AND id > ?", "update", saved.ID).Count(&newer).Error; err != nil {
 				return err
 			}
 			currentIdentity = newer == 0
 		}
 		refresh := ""
-		if status == "updated" {
-			refresh = "not_requested"
+		if status == "updated" && currentIdentity {
+			refresh = "queued"
 		}
 		if err := tx.Model(&saved).Updates(map[string]any{"status": status, "supplier_record_id": recordID, "error_code": code, "finished_at": at.UTC(), "refresh_status": refresh}).Error; err != nil {
 			return err
 		}
 		if status == "updated" && currentIdentity {
-			return tx.Model(&current).Updates(map[string]any{"supplier_record_id": recordID, "auth_json_updated_at": at.UTC()}).Error
+			if err := tx.Model(&current).Updates(map[string]any{"supplier_record_id": recordID, "auth_json_updated_at": at.UTC()}).Error; err != nil {
+				return err
+			}
+			saved.Status, saved.FinishedAt = status, agyAuditTime(at.UTC())
+			_, err := enqueueAGYAuthJSONSyncTx(tx, saved, current, at)
+			return err
 		}
 		return nil
 	})

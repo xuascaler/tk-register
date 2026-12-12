@@ -79,7 +79,7 @@ func TestAGYAuthJSONFlowUpdatesOnceAndRetainsEncryptedHistory(t *testing.T) {
 	w := request(t, a, "POST", agyAuthFlowPath(target.ID, "", false), map[string]any{"flow_id": id}, cookie, csrf)
 	requireStatus(t, w, 200)
 	assertNoAGYSecrets(t, w.Body.String())
-	if data(t, w)["updated"] != true || data(t, w)["refresh_status"] != "not_requested" || editor.writes != 1 || collector.targetCalls != 0 {
+	if !reflect.DeepEqual(data(t, w), map[string]any{"updated": true}) || editor.writes != 1 || collector.targetCalls != 0 {
 		t.Fatal("update or collection contract failed", w.Body.String())
 	}
 	rows := agyUpdateAudits(t, a)
@@ -102,7 +102,7 @@ func TestAGYAuthJSONFlowUpdatesOnceAndRetainsEncryptedHistory(t *testing.T) {
 		t.Fatal("finished flow replayed")
 	}
 	after := agyLookupStoredState(t, a)
-	for _, table := range []string{"agy_submissions", "agy_protocol_executions", "agy_account_snapshots", "agy_account_post_submit_sync_jobs"} {
+	for _, table := range []string{"agy_submissions", "agy_protocol_executions", "agy_account_snapshots"} {
 		if !reflect.DeepEqual(before[table], after[table]) {
 			t.Fatal("update changed unrelated history", table)
 		}

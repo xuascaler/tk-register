@@ -1,4 +1,4 @@
-import { Check, Copy, ExternalLink, LoaderCircle, LockKeyhole, PlugZap, RefreshCw, Upload, UserRound, X } from 'lucide-react';
+import { Check, Copy, Globe, ExternalLink, LoaderCircle, LockKeyhole, PlugZap, RefreshCw, Upload, UserRound, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react';
 import { errorMessage, request } from '../api';
 import { ErrorNotice, Loading, PasswordField } from '../ui';
@@ -9,7 +9,7 @@ import { formatTime, statusLabel, statusTone } from '../accounts/helpers';
 import type { SyncedAccount } from '../accounts/types';
 import { AGY_AUTH_LIMIT, validateAgyProxy } from './validation';
 import type { AgyProxyCheck } from './types';
-import { agyAuthDocument, agyAuthFlowStorageKey, agyAuthUnknownMessage, confirmedAgyAuthResult, readAgyAuthFlow, readAgyAuthReference, type AgyAuthJSONFlow, type AgyAuthJSONResult } from './auth-json';
+import { agyAuthProxyInput, agyRTAuthInput, readAgyAuthSavedProxy, type AgyAuthProxyMode, type AgyAuthSavedProxy, agyAuthDocument, agyAuthFlowStorageKey, agyAuthUnknownMessage, confirmedAgyAuthResult, readAgyAuthFlow, readAgyAuthReference, type AgyAuthJSONFlow, type AgyAuthJSONResult } from './auth-json';
 import './agy-auth-json.css';
 
 export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, onSaved }: {
@@ -24,7 +24,7 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
   const pending = useRef<AbortController | null>(null);
   const mounted = useRef(false);
   const reading = useRef(0);
-  const [mode, setMode] = useState<'authorize' | 'upload'>('authorize');
+  const [mode, setMode] = useState<'authorize' | 'upload' | 'rt'>('authorize');
   const [checking, setChecking] = useState(true);
   const [eligibility, setEligibility] = useState<AuthJSONEligibility | null>(null);
   const [checkError, setCheckError] = useState('');
@@ -37,6 +37,14 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
   const [error, setError] = useState<string | AuthFieldError>('');
   const [uncertain, setUncertain] = useState(false);
   const [proxy, setProxy] = useState('');
+  const [refreshToken, setRefreshToken] = useState('');
+  const [rtProxyMode, setRTProxyMode] = useState<AgyAuthProxyMode>('saved');
+  const [rtProxy, setRTProxy] = useState('');
+  const [rtSavedProxy, setRTSavedProxy] = useState<AgyAuthSavedProxy | null>(null);
+  const [rtProxyLoading, setRTProxyLoading] = useState(false);
+  const [rtProxyError, setRTProxyError] = useState('');
+  const [rtProxyAttempt, setRTProxyAttempt] = useState(0);
+  const [rtProxyCheck, setRTProxyCheck] = useState<AgyProxyCheck | null>(null);
   const [proxyCheck, setProxyCheck] = useState<AgyProxyCheck | null>(null);
   const [flow, setFlow] = useState<AgyAuthJSONFlow | null>(null);
   const [callback, setCallback] = useState('');
@@ -50,8 +58,8 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
     try { sessionStorage.setItem(storageKey, JSON.stringify({ flow_id: value.flow_id, expires_at: value.expires_at })); } catch { /* Optional storage. */ }
   }
   function complete(value: unknown) {
-    const result = confirmedAgyAuthResult(value, account.id, account.account);
-    clearReference(); setRaw(''); setCallback(''); setProxy(''); setFileName(''); setError(''); setUncertain(false); setSaved(result);
+    const result = confirmedAgyAuthResult(value);
+    clearReference(); setRaw(''); setCallback(''); setProxy(''); setRefreshToken(''); setRTProxy(''); setRTProxyCheck(null); setFileName(''); setError(''); setUncertain(false); setSaved(result);
   }
   function applyFlow(value: unknown) {
     const next = readAgyAuthFlow(value, account.id, account.account);
@@ -102,25 +110,37 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
     return () => controller.abort();
   }, [path]);
   useEffect(() => {
+    if (mode !== 'rt' || saved || checking || !eligibility?.editable) return;
+    const controller = new AbortController();
+    setRTProxyLoading(true); setRTSavedProxy(null); setRTProxyError('');
+    request(`${path}/rt`, { signal: controller.signal }).then(value => {
+      if (!controller.signal.aborted && mounted.current) setRTSavedProxy(readAgyAuthSavedProxy(value));
+    }).catch(cause => {
+      if (!controller.signal.aborted && mounted.current) setRTProxyError(errorMessage(cause));
+    }).finally(() => { if (!controller.signal.aborted && mounted.current) setRTProxyLoading(false); });
+    return () => controller.abort();
+  }, [path, mode, saved, checking, eligibility?.editable, rtProxyAttempt]);
+  useEffect(() => {
     if (!flow) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [flow]);
   useEffect(() => {
-    if ((!raw && !callback && !flow && !busy) || saved) return;
+    if ((!raw && !callback && !refreshToken && !flow && !busy) || saved) return;
     const preventLeave = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', preventLeave);
     return () => window.removeEventListener('beforeunload', preventLeave);
-  }, [raw, callback, flow, busy, saved]);
+  }, [raw, callback, refreshToken, flow, busy, saved]);
 
   const expired = !!flow && Date.parse(flow.expires_at) <= now;
   const allowed = !checking && !restoring && eligibility?.editable === true;
   const blocked = !!busy || !!pending.current || uncertain || restoring;
+  const rtConnectionReady = rtProxyMode !== 'saved' || (!rtProxyLoading && !rtProxyError && !!rtSavedProxy);
   const unresolved = !!flow && ['exchanging', 'updating', 'unknown'].includes(flow.status);
   function close() {
     if (pending.current || busy || restoring) return;
     if (saved) { onSaved(saved); return; }
-    if ((raw.trim() || callback.trim() || flow) && !window.confirm(t('Discard this authorization and Auth JSON, and close the editor?'))) return;
+    if ((raw.trim() || callback.trim() || refreshToken.trim() || flow) && !window.confirm(t('Discard the entered credentials and close the editor?'))) return;
     // Preserve an uncertain operation reference so reopening can check its result.
     if (!uncertain && !unresolved) clearReference();
     onClose();
@@ -154,8 +174,11 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
     } catch { if (mounted.current) setError('The JSON file could not be read. Try again.'); }
     finally { if (mounted.current && reading.current === attempt) setBusy(''); }
   }
-  function changeMode(next: 'authorize' | 'upload') {
+  function changeMode(next: 'authorize' | 'upload' | 'rt') {
     if (blocked || unresolved) return;
+    if (next === mode) return;
+    clearReference(); setFlow(null); setCallback(''); setRaw(''); setFileName(''); setValidFormat(false);
+    setRefreshToken(''); setRTProxy(''); setRTProxyMode('saved'); setRTProxyCheck(null);
     setMode(next); setError('');
     if (next === 'upload') requestAnimationFrame(() => textarea.current?.focus());
   }
@@ -166,6 +189,16 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
       const value = await request<{ proxy_check: AgyProxyCheck }>(`${path}/flows/proxy-test`, { method: 'POST', body: { proxy_url: proxy.trim() }, signal });
       if (!value?.proxy_check?.ok || !value.proxy_check.ip || !Number.isFinite(value.proxy_check.elapsed_ms)) throw new Error('The proxy test result could not be confirmed.');
       if (!signal.aborted) setProxyCheck(value.proxy_check);
+    });
+  }
+  async function testRTProxy() {
+    if (!allowed || blocked || !rtConnectionReady || rtProxyMode === 'direct' || (rtProxyMode === 'saved' && !rtSavedProxy?.has_proxy)) return;
+    let body;
+    try { body = agyAuthProxyInput(rtProxyMode, rtProxy); } catch (cause) { setError(errorMessage(cause)); return; }
+    await run('Testing connection…', async signal => {
+      const value = await request<{ proxy_check: AgyProxyCheck }>(`${path}/rt/proxy-test`, { method: 'POST', body, signal });
+      if (!value?.proxy_check?.ok || !value.proxy_check.ip || !Number.isFinite(value.proxy_check.elapsed_ms)) throw new Error('The proxy test result could not be confirmed.');
+      if (!signal.aborted) setRTProxyCheck(value.proxy_check);
     });
   }
   async function start() {
@@ -196,6 +229,17 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
   }
   async function save() {
     if (!allowed || blocked || unresolved || (mode === 'authorize' && (!flow || flow.status !== 'ready' || expired))) return;
+    if (mode === 'rt') {
+      if (!rtConnectionReady) return;
+      let body;
+      try { body = agyRTAuthInput(refreshToken, rtProxyMode, rtProxy); }
+      catch (cause) { setError(errorMessage(cause)); return; }
+      await run('Updating credentials…', async signal => {
+        const value = await request(`${path}/rt`, { method: 'POST', body, signal });
+        if (!signal.aborted) complete(value);
+      }, true);
+      return;
+    }
     let body: { auth_json: string } | { flow_id: string };
     if (mode === 'upload') {
       try { body = { auth_json: agyAuthDocument(raw, account.account) }; }
@@ -221,12 +265,12 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
   return <dialog ref={dialog} className='account-auth-dialog agy-auth-json-dialog' aria-labelledby={`${id}-heading`} onCancel={event => { event.preventDefault(); close(); }}>
     <div className='account-auth-dialog-heading'><div><h2 id={`${id}-heading`}>{t('Update Auth JSON')}</h2><p>{t('Replace the Google credentials for this AGY account.')}</p></div><button type='button' className='account-auth-close' aria-label={t('Close dialog')} disabled={!!busy || restoring} onClick={close}><X aria-hidden='true' /></button></div>
     <div className='account-auth-dialog-body account-auth-common'>
-      <div className='account-auth-identity'><span className='account-auth-identity-icon'><UserRound aria-hidden='true' /></span><div><strong>{account.account}<LockKeyhole className='account-auth-email-lock' aria-label={t('Account email is locked')} /></strong><span>{eligibility?.plan || account.plan} · {account.vendor_name}</span><span>{t('Account ID')} {account.platform_account_id || '—'}</span></div><span className={`usage-status ${statusTone(account.snapshot?.account_status)}`}>{statusLabel(account.snapshot?.account_status)}</span></div>
-      {!saved && <div className='account-auth-tabs' role='tablist' aria-label={t('Update method')}>{(['authorize', 'upload'] as const).map(value => <button key={value} type='button' role='tab' id={`${id}-${value}-tab`} aria-selected={mode === value} aria-controls={`${id}-${value}-panel`} disabled={blocked || unresolved} onClick={() => changeMode(value)}>{t(value === 'authorize' ? 'Authorize & update' : 'Upload Auth JSON')}</button>)}</div>}
+      <div className='account-auth-identity'><span className='account-auth-identity-icon'><UserRound aria-hidden='true' /></span><div><strong>{account.account}<LockKeyhole className='account-auth-email-lock' aria-label={t('Account email is locked')} /></strong><span>{eligibility?.plan || account.plan} · {account.vendor_name}</span><span>{t('Account ID')} {account.platform_account_id || '—'}</span></div>{!saved && <span className={`usage-status ${statusTone(account.snapshot?.account_status)}`}>{statusLabel(account.snapshot?.account_status)}</span>}</div>
+      {!saved && <div className='account-auth-tabs' role='tablist' aria-label={t('Update method')}>{(['authorize', 'upload', 'rt'] as const).map(value => <button key={value} type='button' role='tab' id={`${id}-${value}-tab`} aria-selected={mode === value} aria-controls={`${id}-${value}-panel`} disabled={blocked || unresolved} onClick={() => changeMode(value)}>{t(value === 'authorize' ? 'Authorize & update' : value === 'upload' ? 'Upload Auth JSON' : 'Update with RT')}</button>)}</div>}
       {!saved && (checking ? <Loading label='Checking the latest account information…' /> : checkError ? <div className='account-auth-check'><ErrorNotice>{translateMessage(checkError)}</ErrorNotice><button type='button' className='button pale' disabled={blocked} onClick={() => setCheckAttempt(value => value + 1)}><RefreshCw aria-hidden='true' />{t('Try again')}</button></div> : !eligibility?.editable ? <div className='account-auth-unavailable' role='status'><LockKeyhole aria-hidden='true' /><p>{translateMessage(eligibility?.reason || 'The vendor does not allow Auth JSON updates for this account right now.')}</p><button type='button' className='usage-text-button' disabled={blocked} onClick={() => setCheckAttempt(value => value + 1)}>{t('Check again')}</button></div> : null)}
       {restoring && <Loading label='Restoring Google authorization…' />}
     </div>
-    {saved ? <><div className='account-auth-dialog-body account-auth-success' role='status'><span className='account-auth-success-icon'><Check aria-hidden='true' /></span><h3>{t('Auth JSON updated')}</h3><p>{translateMessage(saved.refresh_message || 'Account status is updated by scheduled background checks.')}</p><dl><div><dt>{t('Updated')}</dt><dd>{formatTime(saved.updated_at)}</dd></div><div><dt>{t('Last collected status')}</dt><dd>{statusLabel(account.snapshot?.account_status)}</dd></div></dl></div><div className='account-auth-dialog-footer'><button type='button' className='button primary' onClick={close}>{t('Back to account')}</button></div></> : <>
+    {saved ? <><div className='account-auth-dialog-body account-auth-success' role='status'><span className='account-auth-success-icon'><Check aria-hidden='true' /></span><h3>{t('Auth JSON updated')}</h3><p>{account.account}</p><p>{t('Refresh the account page manually later to see its latest status.')}</p></div><div className='account-auth-dialog-footer'><button type='button' className='button primary' onClick={close}>{t('Back to account')}</button></div></> : <>
       <div className='account-auth-authorize' id={`${id}-authorize-panel`} role='tabpanel' aria-labelledby={`${id}-authorize-tab`} hidden={mode !== 'authorize'}>
         <div className='account-auth-authorize-body'>
           <div className='account-auth-proxy'><div className='authorize-proxy-row'><PasswordField label='Proxy URL (optional)' value={proxy} disabled={!allowed || blocked || !!flow} autoComplete='off' placeholder='http://user:password@host:port' onChange={event => { setProxy(event.target.value); setProxyCheck(null); }} /><button type='button' className='button secondary authorize-proxy-test' disabled={!allowed || blocked || !!flow || !proxy.trim()} onClick={() => void testProxy()}><PlugZap aria-hidden='true' />{t('Test connection')}</button></div><p className='field-help'>{t('Used only for this Google authorization. The account’s saved proxy will not change. Leave blank to connect directly.')}</p>{(proxyCheck || flow?.proxy_check) && <p className='field-help agy-positive' role='status'>{t('Connected · Exit IP {{ip}}', { ip: (proxyCheck || flow?.proxy_check)!.ip })}</p>}</div>
@@ -240,13 +284,25 @@ export default function AgyAuthJSONEditor({ account, userID, endpoint, onClose, 
           </div>}
         </div>
       </div>
+      <div className='account-auth-dialog-body agy-auth-rt-body' id={`${id}-rt-panel`} role='tabpanel' aria-labelledby={`${id}-rt-tab`} hidden={mode !== 'rt'}>
+        <PasswordField label='Refresh Token' value={refreshToken} disabled={!allowed || blocked} required autoComplete='off' autoCapitalize='none' spellCheck={false} placeholder={t('Paste this account’s Refresh Token')} onPaste={event => { if (/\s|\u0000/u.test(event.clipboardData.getData('text').trim())) { event.preventDefault(); setError('Provide one refresh token per request.'); } }} onChange={event => { setRefreshToken(event.target.value); if (!uncertain) setError(''); }} />
+        <p className='field-help'>{t('Update one account at a time. Enter a single refresh token.')}</p>
+        <fieldset className='agy-auth-rt-proxy'><legend>{t('Connection for obtaining credentials')}</legend>
+          <div className='agy-auth-proxy-options' role='group' aria-label={t('Connection for this update')}>{(['saved', 'custom', 'direct'] as const).map(value => <button key={value} type='button' disabled={!allowed || blocked} aria-pressed={rtProxyMode === value} onClick={() => { setRTProxyMode(value); setRTProxyCheck(null); if (!uncertain) setError(''); }}>{t(value === 'saved' ? 'Account’s saved proxy' : value === 'custom' ? 'Temporary proxy' : 'Direct connection')}</button>)}</div>
+          {rtProxyMode === 'saved' && (rtProxyLoading ? <Loading label='Loading the saved proxy…' /> : rtProxyError ? <div className='agy-auth-proxy-error'><ErrorNotice>{translateMessage(rtProxyError)}</ErrorNotice><button type='button' className='usage-text-button' disabled={blocked} onClick={() => setRTProxyAttempt(value => value + 1)}>{t('Try again')}</button></div> : rtSavedProxy && (rtSavedProxy.has_proxy ? <div className='agy-auth-rt-proxy-row'><input className='agy-auth-saved-proxy' aria-label={t('Account’s saved proxy')} value={rtSavedProxy.proxy_url_masked} readOnly /><button type='button' className='button secondary' disabled={!allowed || blocked} onClick={() => void testRTProxy()}><PlugZap aria-hidden='true' />{t('Test connection')}</button></div> : <p className='agy-auth-direct'><Globe aria-hidden='true' />{t('This account uses a direct connection.')}</p>))}
+          {rtProxyMode === 'custom' && <div className='agy-auth-rt-proxy-row'><PasswordField label='Temporary proxy URL' value={rtProxy} disabled={!allowed || blocked} autoComplete='off' placeholder='http://user:password@host:port' onChange={event => { setRTProxy(event.target.value); setRTProxyCheck(null); }} /><button type='button' className='button secondary' disabled={!allowed || blocked || !rtProxy.trim()} onClick={() => void testRTProxy()}><PlugZap aria-hidden='true' />{t('Test connection')}</button></div>}
+          {rtProxyMode === 'direct' && <p className='agy-auth-direct'><Globe aria-hidden='true' />{t('Connect directly to Google for this update.')}</p>}
+          <p className='field-help'>{t('Used only to obtain credentials for this update. The account’s saved proxy will not change.')}</p>
+          {rtProxyCheck && <p className='field-help agy-positive' role='status'><Check aria-hidden='true' />{t('Connected · Exit IP {{ip}}', { ip: rtProxyCheck.ip })}</p>}
+        </fieldset>
+      </div>
       <div className='account-auth-dialog-body account-auth-manual-body' id={`${id}-upload-panel`} role='tabpanel' aria-labelledby={`${id}-upload-tab`} hidden={mode !== 'upload'}>
         <div className='account-auth-field-heading'><label htmlFor={`${id}-json`}>{t('New Auth JSON')} *</label><button type='button' className='button secondary account-auth-upload' disabled={!allowed || blocked} onClick={() => fileInput.current?.click()}><Upload aria-hidden='true' />{t('Upload JSON')}</button><input ref={fileInput} type='file' accept='.json,application/json' aria-label={t('Upload Auth JSON file')} hidden onChange={event => void upload(event)} /></div>
         <textarea ref={textarea} id={`${id}-json`} value={raw} disabled={!allowed || blocked} spellCheck={false} autoComplete='off' autoCapitalize='none' placeholder={t('Paste the complete authentication JSON here…')} aria-invalid={!!error && !uncertain} onChange={event => { setRaw(event.target.value); setFileName(''); setValidFormat(false); if (!uncertain) setError(''); }} onBlur={() => { if (raw.trim() && !blocked) checkDocument(raw); }} />
         <div className='account-auth-field-help'><span>{fileName || t('Paste a JSON object or upload a .json file, up to 1 MiB.')}</span>{validFormat && <span className='account-auth-valid'><Check aria-hidden='true' />{t('Valid format')}</span>}</div>
       </div>
       <div className='account-auth-dialog-body agy-auth-feedback'>{error && <div className={`notice ${uncertain ? 'account-auth-uncertain' : 'error'}`} role='alert'>{localizeAuthJSONMessage(error)}</div>}{busy && <p className='account-auth-progress' role='status'><LoaderCircle className='spin' aria-hidden='true' />{t(busy)}</p>}<p className='account-auth-private'><LockKeyhole aria-hidden='true' />{t('Existing credentials are never shown. The account’s plan, dates, registration location, notes, and saved proxy stay unchanged.')}</p></div>
-      <div className='account-auth-dialog-footer'><button type='button' className='button secondary' disabled={!!busy || restoring} onClick={close}>{t('Cancel')}</button><button type='button' className='button primary' disabled={!allowed || blocked || unresolved || (mode === 'upload' ? !raw.trim() : !flow || flow.status !== 'ready' || expired)} onClick={() => void save()}>{t(busy === 'Updating credentials…' ? 'Updating…' : 'Update Auth JSON')}</button></div>
+      <div className='account-auth-dialog-footer'><button type='button' className='button secondary' disabled={!!busy || restoring} onClick={close}>{t('Cancel')}</button><button type='button' className='button primary' disabled={!allowed || blocked || unresolved || (mode === 'rt' ? !refreshToken.trim() || !rtConnectionReady : mode === 'upload' ? !raw.trim() : !flow || flow.status !== 'ready' || expired)} onClick={() => void save()}>{t(busy === 'Updating credentials…' ? 'Updating…' : 'Update Auth JSON')}</button></div>
     </>}
   </dialog>;
 }

@@ -11,13 +11,14 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// Source=submit/edit schedules five website observations; Source=manual schedules
+// Source=submit/edit/auth_json schedules five website observations; Source=manual schedules
 // one observation in the independent worker. Jobs never resend upstream writes.
 type AGYAccountPostSubmitSyncJob struct {
 	ID                  uint64    `gorm:"primaryKey"`
 	SubmissionID        uint64    `gorm:"not null;index"`
 	SubmissionTriggerID *uint64   `gorm:"uniqueIndex:idx_agy_sync_submission_trigger"`
 	EditAuditID         *uint64   `gorm:"uniqueIndex:idx_agy_sync_edit_trigger"`
+	AuthJSONAuditID     *uint64   `gorm:"uniqueIndex:idx_agy_sync_auth_trigger"`
 	AccountID           uint64    `gorm:"not null;index"`
 	UserID              uint64    `gorm:"not null;index"`
 	IdentityKey         string    `gorm:"size:64;not null"`
@@ -40,8 +41,14 @@ func (s *Store) migrateAGYEditSyncJob(ctx context.Context) error {
 	// SQLite cannot add a column carrying UNIQUE. GORM's cached single-column
 	// uniqueIndex marks this field unique before AddColumn on an existing table.
 	// Add the nullable column first; AutoMigrate creates its separate unique index.
-	if tx.Dialector.Name() == "sqlite" && tx.Migrator().HasTable(&AGYAccountPostSubmitSyncJob{}) && !tx.Migrator().HasColumn(&AGYAccountPostSubmitSyncJob{}, "EditAuditID") {
-		return tx.Exec("ALTER TABLE `agy_account_post_submit_sync_jobs` ADD COLUMN `edit_audit_id` integer").Error
+	if tx.Dialector.Name() == "sqlite" && tx.Migrator().HasTable(&AGYAccountPostSubmitSyncJob{}) {
+		for _, column := range []string{"edit_audit_id", "auth_json_audit_id"} {
+			if !tx.Migrator().HasColumn(&AGYAccountPostSubmitSyncJob{}, column) {
+				if err := tx.Exec("ALTER TABLE `agy_account_post_submit_sync_jobs` ADD COLUMN `" + column + "` integer").Error; err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -72,7 +79,7 @@ func enqueueAGYPostEditSyncTx(tx *gorm.DB, audit AGYAccountEditAudit, account AG
 	if err := tx.Where("edit_audit_id = ? AND account_id = ? AND source = ?", audit.ID, account.ID, "edit").First(&saved).Error; err != nil {
 		return job, err
 	}
-	if saved.SubmissionID != audit.SubmissionID || saved.IdentityKey != audit.IdentityKey || saved.UserID != audit.OwnerID || saved.SubmissionTriggerID != nil {
+	if saved.SubmissionID != audit.SubmissionID || saved.IdentityKey != audit.IdentityKey || saved.UserID != audit.OwnerID || saved.SubmissionTriggerID != nil || saved.AuthJSONAuditID != nil {
 		return job, ErrAccountIdentityChanged
 	}
 	return saved, nil
@@ -83,6 +90,36 @@ func (s *Store) AGYAccountEditSyncJob(ctx context.Context, accountID, auditID ui
 	err := s.DB.WithContext(ctx).Where("account_id = ? AND edit_audit_id = ? AND source = ?", accountID, auditID, "edit").First(&job).Error
 	return job, err
 }
+
+// Credential updates have their own trigger instead of inventing an account
+// edit audit. The caller completes the successful credential audit in this tx.
+func enqueueAGYAuthJSONSyncTx(tx *gorm.DB, audit AGYAccountAuthJSONAudit, account AGYSyncedAccount, at time.Time) (AGYAccountPostSubmitSyncJob, error) {
+	var job AGYAccountPostSubmitSyncJob
+	if at.IsZero() || audit.ID == 0 || audit.Status != "updated" || audit.Operation != "update" || audit.FinishedAt == nil ||
+		account.RemoteID == nil || *account.RemoteID != audit.RemoteID || account.VendorID != audit.VendorID ||
+		account.ID != audit.AccountID || account.UserID != audit.OwnerID || agyCheckCollectionTarget(account, audit.IdentityKey, audit.SubmissionID) != nil {
+		return job, ErrAccountIdentityChanged
+	}
+	job = AGYAccountPostSubmitSyncJob{SubmissionID: audit.SubmissionID, AuthJSONAuditID: &audit.ID, AccountID: account.ID, UserID: account.UserID, IdentityKey: account.IdentityKey, Source: "auth_json", Status: "pending", CreatedAt: at.UTC(), NextRunAt: at.UTC().Add(postSubmissionSyncInterval)}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&job).Error; err != nil {
+		return job, err
+	}
+	var saved AGYAccountPostSubmitSyncJob
+	if err := tx.Where("auth_json_audit_id = ? AND account_id = ? AND source = ?", audit.ID, account.ID, "auth_json").First(&saved).Error; err != nil {
+		return job, err
+	}
+	if saved.SubmissionID != audit.SubmissionID || saved.IdentityKey != audit.IdentityKey || saved.UserID != audit.OwnerID || saved.SubmissionTriggerID != nil || saved.EditAuditID != nil {
+		return job, ErrAccountIdentityChanged
+	}
+	return saved, nil
+}
+
+func (s *Store) AGYAccountAuthJSONSyncJob(ctx context.Context, accountID, auditID uint64) (AGYAccountPostSubmitSyncJob, error) {
+	var job AGYAccountPostSubmitSyncJob
+	err := s.DB.WithContext(ctx).Where("account_id = ? AND auth_json_audit_id = ? AND source = ?", accountID, auditID, "auth_json").First(&job).Error
+	return job, err
+}
+
 func (s *Store) EnqueueAGYManualSync(ctx context.Context, id uint64, identity string, submissionID uint64, at time.Time) (AGYAccountPostSubmitSyncJob, error) {
 	var job AGYAccountPostSubmitSyncJob
 	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -171,7 +208,7 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 			}
 			return err
 		}
-		if running.AccountID != job.AccountID || running.SubmissionID != job.SubmissionID || running.IdentityKey != job.IdentityKey || running.UserID != job.UserID || running.Source != job.Source || !sameOptionalUint64(running.EditAuditID, job.EditAuditID) {
+		if running.AccountID != job.AccountID || running.SubmissionID != job.SubmissionID || running.IdentityKey != job.IdentityKey || running.UserID != job.UserID || running.Source != job.Source || !sameOptionalUint64(running.EditAuditID, job.EditAuditID) || !sameOptionalUint64(running.AuthJSONAuditID, job.AuthJSONAuditID) || !sameOptionalUint64(running.SubmissionTriggerID, job.SubmissionTriggerID) {
 			return ErrPostSubmissionSyncIneligible
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&target, job.AccountID).Error; err != nil {
@@ -181,7 +218,7 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 			return ErrPostSubmissionSyncIneligible
 		}
 		if job.Source == "edit" {
-			if job.EditAuditID == nil || job.SubmissionTriggerID != nil {
+			if job.EditAuditID == nil || job.SubmissionTriggerID != nil || job.AuthJSONAuditID != nil {
 				return ErrPostSubmissionSyncIneligible
 			}
 			var audit AGYAccountEditAudit
@@ -198,6 +235,26 @@ func (s *Store) AGYPostSubmissionSyncTarget(ctx context.Context, job AGYAccountP
 			if newer != 0 {
 				return ErrPostSubmissionSyncIneligible
 			}
+		} else if job.Source == "auth_json" {
+			if job.AuthJSONAuditID == nil || job.SubmissionTriggerID != nil || job.EditAuditID != nil {
+				return ErrPostSubmissionSyncIneligible
+			}
+			var audit AGYAccountAuthJSONAudit
+			if err := agyEditScope(tx, target).Where("id = ? AND operation = ? AND status = ? AND finished_at IS NOT NULL", *job.AuthJSONAuditID, "update", "updated").First(&audit).Error; err != nil {
+				if errors.Is(err, ErrNotFound) {
+					return ErrPostSubmissionSyncIneligible
+				}
+				return err
+			}
+			var newer int64
+			if err := agyEditScope(tx.Model(&AGYAccountAuthJSONAudit{}), target).Where("operation = ? AND id > ? AND status = ? AND finished_at IS NOT NULL", "update", audit.ID, "updated").Count(&newer).Error; err != nil {
+				return err
+			}
+			if newer != 0 {
+				return ErrPostSubmissionSyncIneligible
+			}
+		} else if job.AuthJSONAuditID != nil || job.EditAuditID != nil {
+			return ErrPostSubmissionSyncIneligible
 		}
 		var count int64
 		if err := tx.Model(&AGYSubmission{}).Where("id = ? AND user_id = ? AND vendor_id = ? AND status = ? AND remote_id = ?", job.SubmissionID, job.UserID, target.VendorID, "accepted", target.RemoteID).Count(&count).Error; err != nil {
@@ -252,7 +309,7 @@ func (s *Store) FinishAGYPostSubmissionSyncJob(ctx context.Context, job AGYAccou
 	} else if status == "failed" {
 		updates["failure_count"] = gorm.Expr("failure_count + 1")
 	}
-	if (job.Source == "submit" || job.Source == "edit") && status != "skipped" && job.AttemptCount < postSubmissionSyncMaxAttempts {
+	if (job.Source == "submit" || job.Source == "edit" || job.Source == "auth_json") && status != "skipped" && job.AttemptCount < postSubmissionSyncMaxAttempts {
 		next := at.UTC().Add(postSubmissionSyncInterval)
 		if retryAt.After(next) {
 			next = retryAt.UTC()

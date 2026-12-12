@@ -3,7 +3,7 @@ import { t, useLanguage } from '../i18n';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, Copy, Info, KeyRound, LockKeyhole } from 'lucide-react';
 import {
-  API_BASE_PATH, authenticationFields, curlExample, docSections, docTopics, endpoints,
+  authenticationFields, curlExample, documentationBaseURL, docSections, docTopics, endpoints,
   authJSONUpdateErrors, authJSONUpdateFields, authJSONUpdateResponse, authJSONUpdateResponseFields,
   dailyUsageErrors, dailyUsageFields, dailyUsageResponse, dailyUsageResponseFields,
   dailyUsageSummaryFields, dailyUsageAccountFields, dailyUsageModelFields,
@@ -17,7 +17,7 @@ import {
   agySubmissionFields, agyOptionalSubmissionFields, agyAuthenticationFields,
   agySubmissionResponseFields, agySubmissionErrors, agySubmissionResponse,
 } from './agy-data';
-import { agyAuthJSONUpdateErrors, agyAuthJSONUpdateFields } from './agy-auth-json-data';
+import { agyAuthJSONUpdateErrors, agyAuthJSONUpdateFields, agyAuthJSONUpdateResponseFields } from './agy-auth-json-data';
 import './api-docs.css';
 import { errorMessage, request } from '../api';
 import { ErrorNotice, Loading } from '../ui';
@@ -257,19 +257,19 @@ function AGYAuthJSONUpdateParameters({ onNavigate }: Navigation) {
 function AGYAuthJSONUpdateResponse({ onNavigate, onFeedback, rate }: Navigation & { onFeedback: CopyFeedback; rate: number }) {
   return <>
     <section className='api-docs-content-block'><h3>{t('200 · Credentials updated')}</h3>
-      <p>{t('The supplier confirmed the replacement credentials. No extra collection is started or queued. Status, usage, and spend continue to be collected by the existing background schedule. The example contains saved database data collected before the credential change.')}</p>
+      <p>{t('The supplier confirmed the replacement credentials. A background task will synchronize account status, plan, and usage. This response contains only the update result.')}</p>
       <CodeBlock title={t('JSON · Example response')} text={JSON.stringify(agyAuthJSONUpdateResponse(rate), null, 2)} onFeedback={onFeedback} />
     </section>
-    <details className='api-docs-disclosure'><summary>{t('Response fields')} <span>data</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={authJSONUpdateResponseFields} label={t('Fields in Auth JSON update response data')} /></div></details>
-    <section className='api-docs-content-block'><h3>{t('Saved AGY account data')}</h3>
-      <p>{t('updated: true confirms the credential write, not an active account. refresh_status is not_requested. The returned account follows AGY account lookup and can contain an older snapshot or null; inspect its collection timestamps. Do not repeat the credential update to refresh usage.')}</p>
+    <details className='api-docs-disclosure'><summary>{t('Response fields')} <span>data</span></summary><div className='api-docs-disclosure-body'><FieldTable fields={agyAuthJSONUpdateResponseFields} label={t('Fields in Auth JSON update response data')} /></div></details>
+    <section className='api-docs-content-block'><h3>{t('Update result')}</h3>
+      <p>{t('updated: true confirms the credential write, not an active account or a completed synchronization. Query AGY account lookup later to see saved account data. Do not repeat the credential update to refresh usage.')}</p>
       <DocLink topic='agy-account-lookup' onNavigate={onNavigate} className='api-docs-text-link'>{t('AGY account lookup')} <ArrowRight aria-hidden='true' /></DocLink>
     </section>
     <section className='api-docs-content-block'><h3>{t('Audit and request identifiers')}</h3>
-      <CodeBlock title={t('Response header examples')} text={'X-Request-ID: <request identifier>\nX-Auth-JSON-Audit-ID: <local update audit identifier>'} onFeedback={onFeedback} />
+      <CodeBlock title={t('Response header examples')} text={'X-Request-ID: <request identifier>'} onFeedback={onFeedback} />
       <p>{t('Each update appends an operation=update row to agy_account_auth_json_audits before the supplier write. The complete replacement Auth JSON is encrypted. The operation result is recorded on that row; older credential records and submission history are retained.')}</p>
-      <p>{t('An audit record is created after authorization, validation, and lock acquisition, before the supplier write starts. Its ID is returned as')} <code>data.audit_id</code> {t('on success and in')} <code>X-Auth-JSON-Audit-ID</code> {t('whenever that record exists, including failed or unconfirmed updates.')}</p>
-      <p>{t('Credentials are never returned in this API response. An unknown audit outcome does not confirm that the new credentials became effective. Keep the request ID and audit ID for support.')}</p>
+      <p>{t('Audit records are retained internally. The API returns X-Request-ID for support; it does not return audit identifiers or synchronization details.')}</p>
+      <p>{t('Credentials are never returned in this API response. An unconfirmed result must be checked before another update. Keep the request ID for support.')}</p>
     </section>
   </>;
 }
@@ -285,7 +285,7 @@ function AGYAuthJSONUpdateErrors({ onFeedback }: { onFeedback: CopyFeedback }) {
     <section className='api-docs-content-block'><h3>{t('Rate limits and retries')}</h3>
       <p>{t('100 AGY Auth JSON updates per minute per user, separate from Claude updates and all submissions.')}</p>
       <p>{t('A local')} <code>429 RATE_LIMITED</code> {t('response includes a')} <code>Retry-After</code> {t('header and JSON')} <code>retry_after</code> {t('value, both in seconds. Wait for this duration before sending another request.')}</p>
-      <p>{t('Do not automatically retry credential writes. A timeout or connection loss after sending the write can leave the audit result unknown. Check the account before a manual retry. Credential updates do not trigger extra collection; status and usage remain the responsibility of the existing background schedule.')}</p>
+      <p>{t('Do not automatically retry credential writes. A timeout or connection loss after sending the write can leave the result unknown. Check the account before a manual retry. After a successful update, account synchronization runs in the background; do not repeat the update to trigger it.')}</p>
     </section>
   </>;
 }
@@ -651,7 +651,7 @@ function EndpointDocumentation({ topic, section, baseURL, onNavigate, onFeedback
 export default function APIDocumentation({ topic, section = 'parameters', onNavigate, onManageToken }: APIDocumentationProps) {
   useLanguage();
   const [feedback, setFeedback] = useState<Feedback | null>(null);
-  const baseURL = `${window.location.origin}${API_BASE_PATH}`;
+  const baseURL = documentationBaseURL(window.location.origin);
   useEffect(() => { setFeedback(null); }, [topic, section]);
   useEffect(() => {
     if (!feedback) return;

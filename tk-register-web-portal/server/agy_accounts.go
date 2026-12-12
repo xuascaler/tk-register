@@ -57,6 +57,10 @@ func (a *app) agyAccountRoutes(w http.ResponseWriter, r *http.Request, user *cor
 			a.agyAccountAuthJSON(w, r, user, id, admin)
 			return
 		}
+		if parts[2] == "rt" && (len(parts) == 3 || len(parts) == 4 && parts[3] == "proxy-test") {
+			a.agyAccountAuthJSONRT(w, r, user, id, admin, len(parts) == 4)
+			return
+		}
 		if len(parts) >= 4 && parts[2] == "flows" {
 			a.agyAccountAuthJSONFlows(w, r, user, id, admin, strings.Join(parts[3:], "/"))
 			return

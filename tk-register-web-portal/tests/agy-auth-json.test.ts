@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { agyAuthDocument, agyAuthFlowStorageKey, confirmedAgyAuthResult, readAgyAuthFlow, readAgyAuthReference } from '../src/agy/auth-json.ts';
+import { agyAuthDocument, agyAuthFlowStorageKey, agyAuthProxyInput, agyRTAuthInput, readAgyAuthSavedProxy, confirmedAgyAuthResult, readAgyAuthFlow, readAgyAuthReference } from '../src/agy/auth-json.ts';
 import { agyAuthJSONMessages } from '../src/i18n/agy-auth-json.ts';
 import { setLanguage, t } from '../src/i18n/index.ts';
 
@@ -8,7 +8,7 @@ const email = 'agy@example.com';
 const raw = '{"auth_method":"consumer","id_token_email":"agy@example.com","token":{"access_token":"SYNTHETIC_ONLY","refresh_token":"SYNTHETIC_ONLY","expiry":"2027-01-01T10:00:00Z"},"extension":9007199254740993}';
 const expires = new Date(Date.now() + 300_000).toISOString();
 const flow = { flow_id: 'abcdefghijklmnop1234', status: 'ready', expires_at: expires, account_email: email };
-const result = { updated: true, audit_id: '8', refresh_status: 'not_requested', refresh_message: 'Updated', updated_at: '2026-12-10T01:00:00Z', account: null };
+const result = { updated: true };
 
 test('AGY saved authorization references are isolated by actor and account scope', () => {
   const path = '/admin/agy/accounts/1/auth-json';
@@ -40,13 +40,28 @@ test('saved AGY flows restore only an unexpired reference, never credentials or 
   assert.equal(readAgyAuthReference(JSON.stringify({ ...flow, flow_id: '../../private' })), null);
 });
 
-test('updated AGY flows cannot claim success without a confirmed matching update result', () => {
-  assert.equal(confirmedAgyAuthResult(result, '1', email).updated, true);
-  assert.throws(() => confirmedAgyAuthResult({ ...result, audit_id: '' }, '1', email));
-  assert.throws(() => confirmedAgyAuthResult({ ...result, account: { id: '2', account: email } }, '1', email));
+test('updated AGY flows require an explicit update confirmation only', () => {
+  assert.deepEqual(confirmedAgyAuthResult(result), { updated: true });
+  for (const invalid of [null, {}, { updated: false }, { updated: 'true' }]) {
+    assert.throws(() => confirmedAgyAuthResult(invalid), /could not be confirmed/);
+  }
   assert.throws(() => readAgyAuthFlow({ ...flow, status: 'updated' }, '1', email));
-  assert.equal(readAgyAuthFlow({ ...flow, status: 'updated', result }, '1', email).result?.updated, true);
+  assert.deepEqual(readAgyAuthFlow({ ...flow, status: 'updated', result }, '1', email).result, { updated: true });
   assert.equal(readAgyAuthFlow({ ...flow, status: 'unknown' }, '1', email).result, undefined);
+});
+
+test('RT credential update accepts one token and never sends saved proxy masks or submission fields', () => {
+  assert.deepEqual(agyRTAuthInput('  synthetic-rt  ', 'saved', 'http://masked:****@proxy.test:8080'), { refresh_token: 'synthetic-rt', proxy_mode: 'saved' });
+  assert.deepEqual(agyRTAuthInput('synthetic-rt', 'direct', 'http://stale.test:8080'), { refresh_token: 'synthetic-rt', proxy_mode: 'direct' });
+  assert.deepEqual(agyRTAuthInput('synthetic-rt', 'custom', ' http://user:pass@proxy.test:8080 '), { refresh_token: 'synthetic-rt', proxy_mode: 'custom', proxy_url: 'http://user:pass@proxy.test:8080' });
+  for (const token of ['', 'one two', 'one\ntwo', 'one\rtwo', 'one\u0000two', 'x'.repeat(8193)]) assert.throws(() => agyRTAuthInput(token, 'direct', ''), /one refresh token/);
+  for (const proxy of ['', 'https://masked:****@proxy.test:8080', 'not-a-proxy', 'javascript:alert(1)']) assert.throws(() => agyAuthProxyInput('custom', proxy));
+});
+
+test('saved proxy reads distinguish direct access from unreadable or partial data', () => {
+  assert.deepEqual(readAgyAuthSavedProxy({ has_proxy: false, proxy_url_masked: '' }), { has_proxy: false, proxy_url_masked: '' });
+  assert.deepEqual(readAgyAuthSavedProxy({ has_proxy: true, proxy_url_masked: 'http://***:***@proxy.test:8080' }), { has_proxy: true, proxy_url_masked: 'http://***:***@proxy.test:8080' });
+  for (const invalid of [null, {}, { has_proxy: true, proxy_url_masked: '' }, { has_proxy: false, proxy_url_masked: 'stale' }]) assert.throws(() => readAgyAuthSavedProxy(invalid), /could not be loaded/);
 });
 
 test('AGY Auth JSON page messages have Chinese translations without overriding English', () => {

@@ -13,3 +13,27 @@
   .agy-auth-json-dialog .account-auth-proxy .authorize-proxy-row { display: flex; flex-wrap: wrap; gap: 10px; }
   .agy-auth-json-dialog .account-auth-proxy .authorize-proxy-row > .field { width: 100%; }
 }
+
+.agy-auth-rt-body > .field-help { margin-top: 8px; }
+.agy-auth-rt-proxy { min-width: 0; margin: 24px 0 0; padding: 0; border: 0; }
+.agy-auth-rt-proxy legend { margin-bottom: 12px; padding: 0; color: #435977; font-size: 13px; font-weight: 600; }
+.agy-auth-proxy-options { display: flex; gap: 4px; padding: 4px; margin-bottom: 16px; border-radius: 7px; background: #f1f4f9; }
+.agy-auth-proxy-options button { flex: 1; min-width: 0; min-height: 40px; padding: 8px 12px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #657c9d; font-size: 12px; line-height: 1.45; }
+.agy-auth-proxy-options button[aria-pressed='true'] { border-color: #ceddf0; background: #fff; color: #193f6b; box-shadow: 0 1px 3px #183d6610; }
+.agy-auth-proxy-options button:disabled { opacity: .55; cursor: not-allowed; }
+.agy-auth-rt-proxy-row { display: flex; gap: 10px; align-items: flex-end; }
+.agy-auth-rt-proxy-row > .field, .agy-auth-saved-proxy { flex: 1; min-width: 0; }
+.agy-auth-rt-proxy-row > .button { flex-shrink: 0; min-height: 44px; }
+.agy-auth-saved-proxy { width: 100%; min-height: 44px; padding: 11px 13px; border: 1px solid #d5dfed; border-radius: 6px; background: #f7f9fc; color: #506a8b; font-family: var(--font-mono, monospace); font-size: 12px; }
+.agy-auth-rt-proxy > .field-help { margin-top: 10px; }
+.agy-auth-direct { display: flex; align-items: center; gap: 9px; min-height: 44px; color: #59718e; font-size: 13px; }
+.agy-auth-direct svg, .agy-auth-rt-proxy .agy-positive svg { width: 16px; height: 16px; flex-shrink: 0; }
+.agy-auth-rt-proxy .agy-positive { display: flex; gap: 6px; align-items: center; }
+.agy-auth-proxy-error .usage-text-button { margin-top: 8px; }
+@media (max-width: 480px) {
+  .agy-auth-json-dialog .account-auth-tabs { gap: 3px; }
+  .agy-auth-json-dialog .account-auth-tabs button { padding-left: 7px; padding-right: 7px; font-size: 12px; }
+  .agy-auth-proxy-options button { padding: 8px 5px; font-size: 11px; }
+  .agy-auth-rt-proxy-row { flex-wrap: wrap; }
+  .agy-auth-rt-proxy-row > .field, .agy-auth-saved-proxy { flex-basis: 100%; }
+}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agyAuthJSONUpdateResponse, authJSONUpdateResponse, curlExample, endpoints } from '../src/docs/data.ts';
-import { agyAuthJSONUpdateErrors, agyAuthJSONUpdateFields } from '../src/docs/agy-auth-json-data.ts';
+import { agyAuthJSONUpdateErrors, agyAuthJSONUpdateFields, agyAuthJSONUpdateResponseFields } from '../src/docs/agy-auth-json-data.ts';
 import { setLanguage, t } from '../src/i18n/index.ts';
 
 test('AGY credential update cURL supplies the complete AGY object without mutable account settings', () => {
@@ -21,19 +21,14 @@ test('AGY credential update cURL supplies the complete AGY object without mutabl
   assert.equal(endpoints['update-auth-json'].scope, 'claude:auth-json:update');
 });
 
-test('AGY update response keeps saved AGY identity and does not expose credentials or imply a completed sync', () => {
+test('AGY update documents only confirmation while preserving the Claude response', () => {
   for (const rate of [7.2, 8]) {
-    const response = agyAuthJSONUpdateResponse(rate);
-    assert.equal(response.data.updated, true);
-    assert.equal(response.data.refresh_status, 'not_requested');
-    assert.equal(response.data.account.remote_id, '860077');
-    assert.equal(response.data.account.platform_account_id, '41169');
-    assert.equal(response.data.account.snapshot.account_status, 'offline');
-    assert.ok(Date.parse(response.data.account.snapshot.collected_at) < Date.parse(response.data.updated_at));
-    assert.equal(response.data.account.snapshot.cost_total_usd, response.data.account.snapshot.cost_total / rate);
-    assert.doesNotMatch(JSON.stringify(response), /access_token|refresh_token|auth_json|proxy_url|ciphertext/);
+    assert.deepEqual(agyAuthJSONUpdateResponse(rate), { success: true, data: { updated: true } });
     assert.equal(authJSONUpdateResponse(rate).data.account.remote_id, '300001');
+    assert.equal(authJSONUpdateResponse(rate).data.refresh_status, 'not_requested');
+    assert.equal(authJSONUpdateResponse(rate).data.audit_id, '2001');
   }
+  assert.deepEqual(agyAuthJSONUpdateResponseFields.map(field => field.name), ['updated']);
 });
 
 test('AGY update documentation translates its contract and distinguishes uncertain writes', () => {
@@ -43,12 +38,13 @@ test('AGY update documentation translates its contract and distinguishes uncerta
     endpoints['update-agy-auth-json'].description,
     endpoints['update-agy-auth-json'].note,
     ...agyAuthJSONUpdateFields.map(field => field.description),
+    ...agyAuthJSONUpdateResponseFields.map(field => field.description),
     ...agyAuthJSONUpdateErrors.map(error => error.description),
   ];
   for (const text of texts) assert.notEqual(t(text), text, `Missing Chinese translation: ${text}`);
   setLanguage('en-US');
   for (const text of texts) assert.equal(t(text), text);
-  assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'AUTH_JSON_UPDATE_UNCONFIRMED')?.status, '504');
+  assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'AUTH_JSON_UPDATE_UNCONFIRMED')?.status, '503 / 504');
   assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'AUTH_JSON_UPDATE_REJECTED')?.status, '502');
   assert.equal(agyAuthJSONUpdateErrors.find(error => error.code === 'REGISTRATION_DATE_REQUIRED')?.status, '400');
   assert.match(endpoints['update-agy-auth-json'].note, /registration date.*Edit account/);

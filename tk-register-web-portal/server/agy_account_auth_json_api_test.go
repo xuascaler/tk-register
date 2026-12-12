@@ -24,10 +24,14 @@ type fakeAGYAuthEditor struct {
 	raw           json.RawMessage
 	before        func(context.Context)
 	err           error
+	checkErr      error
 }
 
 func (f *fakeAGYAuthEditor) CheckAGYAuthJSON(ctx context.Context, _, _ string, target supplier.Target) (supplier.EditInfo, error) {
 	f.checks++
+	if f.checkErr != nil {
+		return supplier.EditInfo{}, f.checkErr
+	}
 	if f.checkBefore != nil {
 		f.checkBefore(ctx)
 	}
@@ -109,12 +113,11 @@ func TestAGYAuthJSONAPISuccessAppendsAndPreservesHistory(t *testing.T) {
 		body := agyAuthAPIBody(t, strings.ToUpper(owner.Email), " "+strings.ToUpper(target.Account)+" ", asString)
 		w := apiRequest(t, a, "POST", agyAccountAuthJSONAPIPath, token.PlaintextToken, "application/json; charset=utf-8", body)
 		requireStatus(t, w, 200)
-		out := authAPIResult(t, w)
-		if !out.Updated || out.AuditID == "" || out.UpdatedAt.IsZero() || out.RefreshStatus != "not_requested" || out.Account == nil || out.Account.Account != target.Account || out.Account.Plan != target.Plan || out.Account.Username != owner.Email || out.Account.RemoteID == nil || *out.Account.RemoteID != *target.RemoteID {
+		if !reflect.DeepEqual(data(t, w), map[string]any{"updated": true}) {
 			t.Fatal("invalid public AGY update result", w.Body.String())
 		}
-		if w.Header().Get("X-Auth-JSON-Audit-ID") != out.AuditID || w.Header().Get("X-Request-ID") == "" || w.Header().Get("Cache-Control") != "no-store" {
-			t.Fatal("missing private/correlation headers")
+		if w.Header().Get("X-Auth-JSON-Audit-ID") != "" || w.Header().Get("X-Request-ID") == "" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("incorrect private/correlation headers")
 		}
 		for _, secret := range []string{"private-agy", token.PlaintextToken, "auth_json", "proxy_url", "identity_key", "supplier_record_id", "current_submission_id"} {
 			if strings.Contains(w.Body.String(), secret) {
@@ -126,7 +129,7 @@ func TestAGYAuthJSONAPISuccessAppendsAndPreservesHistory(t *testing.T) {
 			t.Fatal("update did not append one audit")
 		}
 		audit := rows[i]
-		if audit.Status != "updated" || audit.Operation != "update" || audit.ExecutionID != nil || audit.SubmissionID != *target.CurrentSubmissionID || audit.Source != "api" || audit.ActorID != owner.ID || audit.APITokenID == nil || fmt.Sprint(*audit.APITokenID) != token.Token.ID || audit.APITokenRevision == nil || *audit.APITokenRevision != token.Token.Revision || audit.RequestID != w.Header().Get("X-Request-ID") || audit.FinishedAt == nil || audit.RefreshStatus != "not_requested" || audit.AuthJSONCiphertext == "" || strings.Contains(audit.AuthJSONCiphertext, "private-agy") {
+		if audit.Status != "updated" || audit.Operation != "update" || audit.ExecutionID != nil || audit.SubmissionID != *target.CurrentSubmissionID || audit.Source != "api" || audit.ActorID != owner.ID || audit.APITokenID == nil || fmt.Sprint(*audit.APITokenID) != token.Token.ID || audit.APITokenRevision == nil || *audit.APITokenRevision != token.Token.Revision || audit.RequestID != w.Header().Get("X-Request-ID") || audit.FinishedAt == nil || audit.RefreshStatus != "queued" || audit.AuthJSONCiphertext == "" || strings.Contains(audit.AuthJSONCiphertext, "private-agy") {
 			t.Fatal("invalid update audit metadata")
 		}
 	}
@@ -136,6 +139,8 @@ func TestAGYAuthJSONAPISuccessAppendsAndPreservesHistory(t *testing.T) {
 	after := agyLookupStoredState(t, a)
 	delete(before, "agy_synced_accounts")
 	delete(after, "agy_synced_accounts")
+	delete(before, "agy_account_post_submit_sync_jobs")
+	delete(after, "agy_account_post_submit_sync_jobs")
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("update mutated submissions/jobs/snapshots or Claude data")
 	}

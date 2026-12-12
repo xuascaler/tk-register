@@ -259,13 +259,10 @@ try {
     await changeLanguage(initialLanguage);
     await docs.getByRole('tab', { name: labels[currentLanguage].response, exact: true }).click();
     const updateResponse = JSON.parse(await activePanel().locator('pre').filter({ hasText: '"updated"' }).innerText());
-    assert.equal(updateResponse.data.updated, true);
-    assert.equal(updateResponse.data.refresh_status, 'not_requested');
-    assert.equal(updateResponse.data.account.plan, 'agy/pro');
-    assert.equal(updateResponse.data.account.remote_id, '860077');
-    assert.equal(updateResponse.data.account.platform_account_id, '41169');
-    assert.equal(updateResponse.data.account.snapshot.account_status, 'offline');
+    assert.deepEqual(updateResponse, { success: true, data: { updated: true } });
     await expect(activePanel()).toContainText('agy_account_auth_json_audits');
+    await expect(activePanel()).toContainText('X-Request-ID');
+    await expect(activePanel()).not.toContainText('X-Auth-JSON-Audit-ID');
     await expect(activePanel().locator('a[href="#/docs/agy-account-lookup"]')).toBeVisible();
     await expectFits();
     await page.screenshot({ path: resolve(output, `${initialLanguage}-${width}-update-response.png`), fullPage: true });

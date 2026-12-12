@@ -1,6 +1,6 @@
 # AGY Auth JSON update API
 
-`POST /tk-register/api/v1/vendors/tk-register-0/agy/accounts/auth-json` replaces the Google credentials of an existing, accepted AGY account owned by the caller. It keeps the account identity and usage history, creates no submission, and starts no additional synchronization.
+`POST /tk-register/api/v1/vendors/tk-register-0/agy/accounts/auth-json` replaces the Google credentials of an existing, accepted AGY account owned by the caller. It keeps the account identity and usage history, creates no submission, and schedules an AGY background synchronization task after a successful update.
 
 The interactive reference is available at `#/docs/update-agy-auth-json` in English and Simplified Chinese. Its cURL example uses the current deployment origin.
 
@@ -68,28 +68,21 @@ This is a read-then-write operation. TK's local locking coordinates its own AGY 
 ```json
 {
   "success": true,
-  "data": {
-    "updated": true,
-    "audit_id": "2001",
-    "updated_at": "2026-12-10T08:00:00Z",
-    "refresh_status": "not_requested",
-    "refresh_message": "Auth JSON updated. Account status is updated by scheduled background checks.",
-    "account": null
-  }
+  "data": { "updated": true }
 }
 ```
 
-`updated: true` means the supplier confirmed the write. It does not mean the account is active or its credentials have passed a subsequent login attempt. `refresh_status` is `not_requested`: no new sync job is created; the existing AGY schedule continues to collect status and usage.
+`updated: true` means the supplier confirmed the write. It does not mean the account is active or its credentials have passed a subsequent login attempt. The backend creates the account synchronization task; the response does not expose task state, task ID, account data, or audit fields.
 
-Normally `account` contains the saved [AGY account lookup](agy-account-lookup-api.md) `data` object. Its snapshot can predate the credential change or be null when no successful collection exists. The whole `account` is null if local readback fails, as shown above; this does not undo the confirmed credential update. Inspect `last_success_at` and `snapshot.collected_at` for freshness.
+Use [AGY account lookup](agy-account-lookup-api.md) later to read the saved status, plan, and usage. Synchronization completes separately from the credential update. Do not repeat the update to refresh account data.
 
 ## Audit
 
-After authorization, validation, and locking, the operation appends an `operation=update` record to `agy_account_auth_json_audits` before dispatching the supplier write. The complete replacement Auth JSON is encrypted and the result is recorded on that operation. Earlier credential snapshots and original submission history are preserved.
+After authorization, validation, and locking, the operation appends an `operation=update` record to `agy_account_auth_json_audits` before dispatching the supplier write. The complete replacement Auth JSON is encrypted and the result is recorded on that operation. The confirmed audit outcome and background sync task are saved in the same local transaction. Earlier credential snapshots and original submission history are preserved. Proxy audit records are not changed by a credential update.
 
-The response includes `X-Request-ID`. Whenever an update audit exists, `X-Auth-JSON-Audit-ID` identifies it, including rejected or unconfirmed outcomes. A confirmed response also includes `data.audit_id`. Early validation and authorization errors may have no audit ID.
+The response includes `X-Request-ID` for support. Audit records and their identifiers remain internal; the API does not return audit identifiers in its response headers or body.
 
-An `unknown` outcome records uncertainty; it does not designate the credentials as confirmed effective. Credentials are never exposed by this API response. Retain request and audit identifiers when requesting support.
+An `unknown` outcome records uncertainty; it does not designate the credentials as confirmed effective. Credentials are never exposed by this API response. Retain the request identifier when requesting support.
 
 ## Errors and retries
 
@@ -114,6 +107,6 @@ Errors use `{"success":false,"message":"...","code":"..."}`. Handle the status a
 | 502 | `AUTH_JSON_UPDATE_REJECTED` | The supplier explicitly rejected the write. Review the account before a manual retry. |
 | 502 | `AUTH_JSON_LOGIN_FAILED`, `AUTH_JSON_UNAVAILABLE` | Login, transport, or response processing failed without a confirmed update. |
 | 503 | `SYNC_NOT_CONFIGURED`, `UNAVAILABLE` | Supplier website credentials or a local dependency are unavailable. |
-| 504 | `AUTH_JSON_UPDATE_UNCONFIRMED` | The write may have reached the supplier. Check the account and audit before any manual retry. |
+| 503 / 504 | `AUTH_JSON_UPDATE_UNCONFIRMED` | The supplier write or local audit and synchronization task could not be confirmed. Credentials may already have changed. Contact an administrator with `X-Request-ID` before another update; do not retry automatically. |
 
 Do not automatically retry credential writes after a timeout or connection loss. Do not repeat the update merely to refresh account status; use the saved lookup or existing AGY synchronization workflow.

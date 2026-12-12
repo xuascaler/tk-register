@@ -7,6 +7,10 @@ export type DocSection = 'parameters' | 'example' | 'response' | 'errors';
 export type EndpointTopic = Exclude<DocTopic, 'getting-started'>;
 
 export const API_BASE_PATH = '/tk-register/api/v1';
+export function documentationBaseURL(origin: string) {
+  const publicOrigin = origin === 'https://3.113.247.47:8443' ? 'https://cmdcs.ai' : origin;
+  return `${publicOrigin}${API_BASE_PATH}`;
+}
 const accountsPath = '/vendors/tk-register-0/claude/accounts';
 
 export const docTopics: { id: DocTopic; label: string }[] = [
@@ -448,19 +452,9 @@ export const authJSONUpdateResponse = (rate: number) => ({
   },
 });
 
-export const agyAuthJSONUpdateResponse = (rate: number) => ({
+export const agyAuthJSONUpdateResponse = (_rate: number) => ({
   success: true,
-  data: {
-    updated: true,
-    audit_id: '2001',
-    updated_at: '2026-11-01T02:05:00+08:00',
-    refresh_status: 'not_requested',
-    refresh_message: 'Auth JSON updated. Account status is updated by scheduled background checks.',
-    account: {
-      ...agyLookupResponse(rate).data,
-      snapshot: { ...agyLookupResponse(rate).data.snapshot, account_status: 'offline', upstream_status_raw: 'offline' },
-    },
-  },
+  data: { updated: true },
 });
 
 export const dailyUsageResponse = (rate: number, modelCostsEnabled = false) => {

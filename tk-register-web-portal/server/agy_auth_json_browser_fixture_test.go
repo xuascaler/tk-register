@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -81,6 +82,39 @@ func (o *agyAuthBrowserOAuth) TestProxy(context.Context) (agy.ProxyCheck, error)
 	return agy.ProxyCheck{OK: true, IP: "8.8.8.8", ElapsedMS: 10, CheckedAt: time.Now().UTC()}, nil
 }
 
+type agyAuthBrowserRTLog struct {
+	mu       sync.Mutex
+	requests []map[string]any
+}
+type agyAuthBrowserRT struct {
+	log   *agyAuthBrowserRTLog
+	proxy string
+	oauth *agyAuthBrowserOAuth
+}
+
+func (c *agyAuthBrowserRT) RefreshAuthJSON(_ context.Context, token string) (agy.Credentials, error) {
+	email := strings.TrimPrefix(token, "rt:")
+	if !strings.HasPrefix(token, "rt:") || !strings.Contains(email, "@") {
+		email = "wrong-email@example.com"
+	}
+	host := ""
+	if proxy, err := url.Parse(c.proxy); err == nil {
+		host = proxy.Host
+	}
+	c.log.mu.Lock()
+	c.log.requests = append(c.log.requests, map[string]any{"account": email, "has_proxy": c.proxy != "", "proxy_host": host})
+	c.log.mu.Unlock()
+	if token == "invalid-rt" {
+		return agy.Credentials{}, &agy.Error{Stage: "refresh", Code: "UPSTREAM_REJECTED"}
+	}
+	auth := agyTestAuth()
+	auth["id_token_email"] = email
+	return agy.Credentials{Email: email, AuthJSON: auth}, nil
+}
+func (c *agyAuthBrowserRT) TestProxy(ctx context.Context) (agy.ProxyCheck, error) {
+	return c.oauth.TestProxy(ctx)
+}
+
 func TestAGYAuthJSONBrowserFixture(t *testing.T) {
 	address := os.Getenv("AGY_AUTH_BROWSER_ADDR")
 	if address == "" {
@@ -108,17 +142,32 @@ func TestAGYAuthJSONBrowserFixture(t *testing.T) {
 	oauth := &agyAuthBrowserOAuth{}
 	a.agyAccountAuthEditor = editor
 	a.agyOAuthClient = func(string) (agyOAuthClient, error) { return oauth, nil }
+	rtLog := &agyAuthBrowserRTLog{}
+	a.agyAuthJSONRTClient = func(proxy string) (agyAuthJSONRTClient, error) {
+		return &agyAuthBrowserRT{log: rtLog, proxy: proxy, oauth: oauth}, nil
+	}
 	collector := &fakeAGYAccountCollector{}
 	a.agyAccountCollector = collector
 	now := time.Now().UTC()
-	for i, email := range []string{"upload@example.com", "authorize@example.com", "locked@example.com", "unknown@example.com", "admin-target@example.com", "mismatch@example.com", "pending@example.com"} {
+	for i, email := range []string{"upload@example.com", "authorize@example.com", "locked@example.com", "unknown@example.com", "admin-target@example.com", "mismatch@example.com", "pending@example.com", "rt@example.com", "rt-proxy@example.com"} {
 		remote := fmt.Sprint(860100 + i)
-		status := "accepted"
 		if email == "pending@example.com" {
-			status = "failed"
+			submission := core.AGYSubmission{UserID: owner.ID, VendorID: vendorID, CredentialID: 1, ContractVersion: 1, ClientRequestKey: fmt.Sprintf("agy-auth-browser-%d", i), RequestHash: "fixture", Source: "web", CredentialSource: "json", Account: email, Plan: "agy/pro", ParametersJSON: "{}", SecretParametersCiphertext: "fixture-not-used", Status: "failed", RemoteID: &remote, CreatedAt: now.Add(-24 * time.Hour)}
+			if err := a.store.DB.Create(&submission).Error; err != nil {
+				t.Fatal(err)
+			}
+			continue
 		}
-		submission := core.AGYSubmission{UserID: owner.ID, VendorID: vendorID, CredentialID: 1, ContractVersion: 1, ClientRequestKey: fmt.Sprintf("agy-auth-browser-%d", i), RequestHash: "fixture", Source: "web", CredentialSource: "json", Account: email, Plan: "agy/pro", ParametersJSON: "{}", SecretParametersCiphertext: "fixture-not-used", Status: status, RemoteID: &remote, CreatedAt: now.Add(-24 * time.Hour)}
-		if err := a.store.DB.Create(&submission).Error; err != nil {
+		parameters := agyTestParameters()
+		parameters["account"] = email
+		parameters["auth_json"].(map[string]any)["id_token_email"] = email
+		if email == "rt-proxy@example.com" {
+			parameters["proxy_url"] = "http://proxy-user:proxy-password@8.8.8.8:8080"
+		}
+		a.vendorTransport = vendorRoundTrip(func(*http.Request) (*http.Response, error) {
+			return remoteResponse(201, `{"id":`+remote+`,"alias":"agy-xxxx-fixture"}`), nil
+		})
+		if _, err := a.agyService().Create(context.Background(), owner.ID, core.AGYCreateSubmissionInput{VendorID: vendor.ID, ClientRequestKey: fmt.Sprintf("agy-auth-browser-%d", i), Parameters: parameters}, "web", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -177,7 +226,7 @@ func TestAGYAuthJSONBrowserFixture(t *testing.T) {
 				items = append(items, map[string]any{"id": fmt.Sprint(account.ID), "account": account.Account})
 			}
 			var audits []core.AGYAccountAuthJSONAudit
-			if err := a.store.DB.Order("id").Find(&audits).Error; err != nil {
+			if err := a.store.DB.Where("operation = ?", "update").Order("id").Find(&audits).Error; err != nil {
 				http.Error(w, "fixture audit query failed", 500)
 				return
 			}
@@ -198,7 +247,10 @@ func TestAGYAuthJSONBrowserFixture(t *testing.T) {
 			writes := editor.writes
 			written := append([]string{}, editor.accounts...)
 			editor.mu.Unlock()
-			ok(w, map[string]any{"accounts": items, "writes": writes, "written_accounts": written, "updates": updates, "submissions": counts["submissions"], "snapshots": counts["snapshots"], "proxy_audits": counts["proxy_audits"], "sync_jobs": counts["sync_jobs"], "collections": collector.targetCalls + collector.fullCalls, "flow_exchanges": oauth.exchanges.Load(), "proxy_checks": oauth.checks.Load()})
+			rtLog.mu.Lock()
+			rtRequests := append([]map[string]any{}, rtLog.requests...)
+			rtLog.mu.Unlock()
+			ok(w, map[string]any{"accounts": items, "writes": writes, "written_accounts": written, "updates": updates, "submissions": counts["submissions"], "snapshots": counts["snapshots"], "proxy_audits": counts["proxy_audits"], "sync_jobs": counts["sync_jobs"], "collections": collector.targetCalls + collector.fullCalls, "flow_exchanges": oauth.exchanges.Load(), "proxy_checks": oauth.checks.Load(), "rt_requests": rtRequests})
 		case "/__test/stop":
 			ok(w, map[string]bool{"stopped": true})
 			select {

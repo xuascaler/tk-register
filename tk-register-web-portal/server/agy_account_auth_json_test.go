@@ -65,18 +65,8 @@ func TestAGYAuthJSONWebOwnerAdminAuditAndNoSynchronization(t *testing.T) {
 	requireStatus(t, request(t, a, "POST", base, agyWebAuthBody(t, target.Account), adminCookie, adminCSRF), 404)
 	w := request(t, a, "POST", "admin/"+base, agyWebAuthBody(t, target.Account), adminCookie, adminCSRF)
 	requireStatus(t, w, 200)
-	var result struct {
-		Data struct {
-			Updated       bool            `json:"updated"`
-			Account       core.AccountDTO `json:"account"`
-			RefreshStatus string          `json:"refresh_status"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
-	if !result.Data.Updated || result.Data.RefreshStatus != "not_requested" || result.Data.Account.ID != fmt.Sprint(target.ID) || result.Data.Account.AuthJSONUpdatedAt == nil {
-		t.Fatal("web response not suitable for account detail", w.Body.String())
+	if !reflect.DeepEqual(data(t, w), map[string]any{"updated": true}) {
+		t.Fatal("unexpected update result", w.Body.String())
 	}
 	rows := agyUpdateAudits(t, a)
 	if len(rows) != 2 || rows[0].ActorID != owner.ID || rows[1].ActorID != admin.ID || rows[1].OwnerID != owner.ID {
@@ -93,6 +83,8 @@ func TestAGYAuthJSONWebOwnerAdminAuditAndNoSynchronization(t *testing.T) {
 	after := agyLookupStoredState(t, a)
 	delete(before, "agy_synced_accounts")
 	delete(after, "agy_synced_accounts")
+	delete(before, "agy_account_post_submit_sync_jobs")
+	delete(after, "agy_account_post_submit_sync_jobs")
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("web update changed source/submission/usage/proxy state")
 	}

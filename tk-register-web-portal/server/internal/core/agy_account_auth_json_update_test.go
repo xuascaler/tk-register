@@ -106,7 +106,7 @@ func TestAGYAuthJSONUpdateAppendsEncryptedHistoryAndPreservesBusinessState(t *te
 		if err = s.DB.First(&saved, audit.ID).Error; err != nil {
 			t.Fatal(err)
 		}
-		if saved.Status != "updated" || saved.RefreshStatus != "not_requested" || saved.FinishedAt == nil || !saved.FinishedAt.Equal(at) || saved.AuthJSONCiphertext != audit.AuthJSONCiphertext || saved.SupplierRecordID != "860077" {
+		if saved.Status != "updated" || saved.RefreshStatus != "queued" || saved.FinishedAt == nil || !saved.FinishedAt.Equal(at) || saved.AuthJSONCiphertext != audit.AuthJSONCiphertext || saved.SupplierRecordID != "860077" {
 			t.Fatal("completion changed encrypted payload or lost result")
 		}
 		previous = saved
@@ -118,8 +118,14 @@ func TestAGYAuthJSONUpdateAppendsEncryptedHistoryAndPreservesBusinessState(t *te
 	if err := s.DB.First(&originalAfter, original.ID).Error; err != nil || !reflect.DeepEqual(original, originalAfter) {
 		t.Fatal("update rewrote prior submit credentials", err)
 	}
-	if after := agyUpdateUnchangedTables(t, s); !reflect.DeepEqual(before, after) {
-		t.Fatal("credential update changed submissions, usage, jobs, proxy audit or Claude data")
+	afterTables := agyUpdateUnchangedTables(t, s)
+	if len(afterTables["agy_account_post_submit_sync_jobs"]) != len(before["agy_account_post_submit_sync_jobs"])+2 || !reflect.DeepEqual(before["agy_account_post_submit_sync_jobs"], afterTables["agy_account_post_submit_sync_jobs"][:len(before["agy_account_post_submit_sync_jobs"])]) {
+		t.Fatal("credential updates did not append exactly two jobs while preserving existing jobs")
+	}
+	delete(before, "agy_account_post_submit_sync_jobs")
+	delete(afterTables, "agy_account_post_submit_sync_jobs")
+	if !reflect.DeepEqual(before, afterTables) {
+		t.Fatal("credential update changed submissions, usage, proxy audit or Claude data")
 	}
 	after := agyOnlyAccount(t, s, owner)
 	if after.AuthJSONUpdatedAt == nil || !after.AuthJSONUpdatedAt.Equal(*previous.FinishedAt) || after.CurrentSubmissionID == nil || *after.CurrentSubmissionID != *target.CurrentSubmissionID || after.PlatformAccountID != nil || after.IdentityKey != target.IdentityKey || !reflect.DeepEqual(after.RemoteAlias, target.RemoteAlias) {

@@ -255,6 +255,12 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
   }
   async function credentialsSaved(result: AgyAuthJSONResult | AgyAccountEditResult, accountEdit = false) {
     setEditorOpen(false); setAccountEditorOpen(false); setError(''); setRetryAt(0); setRefreshWarning('');
+    if (!('account' in result)) {
+      // Credential updates leave the current detail untouched until the user refreshes.
+      setEditRefresh(null);
+      setNotice({ success: true, message: 'Auth JSON updated' });
+      return;
+    }
     setData(current => current && { ...current, account: result.account || current.account });
     if (accountEdit) setEditRefresh(result.refresh_status === 'queued' ? { accountID: id, endpoint, until: Date.now() + 120_000 } : null);
     setNotice({ success: !(accountEdit && result.refresh_status === 'unconfirmed'), message: result.refresh_message || (accountEdit ? result.refresh_status === 'unconfirmed' ? 'The supplier accepted the edit, but its local sync task could not be confirmed. Reload the account before trying again; do not automatically resend the edit.' : 'Account edited. Synchronization queued.' : 'Auth JSON updated. Account status is updated by scheduled background checks.') });

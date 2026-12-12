@@ -21,6 +21,7 @@ type agyAuthJSONOperation struct {
 	token *core.UserAPIToken
 	admin bool
 	flow  *resolvedAGYAuthJSONFlow
+	rt    *agyAuthJSONRTInput
 }
 
 // Session callers keep the original authentication version and role throughout
@@ -197,7 +198,12 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	lockKey := redisPrefix + "agy-account-auth-json:lease:" + digest(strconv.FormatUint(target.VendorID, 10)+":"+core.NormalizeEmail(target.Account))
-	locked, err := a.redis.SetNX(ctx, lockKey, lease, 90*time.Second).Result()
+	leaseLifetime, writeLifetime := 90*time.Second, 55*time.Second
+	if operation.rt != nil {
+		// Cover the Google refresh and upstream write with the same mutation lease.
+		leaseLifetime, writeLifetime = 150*time.Second, 120*time.Second
+	}
+	locked, err := a.redis.SetNX(ctx, lockKey, lease, leaseLifetime).Result()
 	if err != nil {
 		internal(w)
 		return
@@ -212,7 +218,7 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 		_ = releaseSend.Run(releaseCtx, a.redis, []string{key}, lease).Err()
 	}
 	defer release(lockKey)
-	locked, err = a.redis.SetNX(ctx, agyAccountSyncLeaseKey, lease, 90*time.Second).Result()
+	locked, err = a.redis.SetNX(ctx, agyAccountSyncLeaseKey, lease, leaseLifetime).Result()
 	if err != nil {
 		internal(w)
 		return
@@ -223,7 +229,7 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 	}
 	defer release(agyAccountSyncLeaseKey)
 	// Finish the bounded write/audit after authorization even if the caller leaves.
-	writeCtx, stopWrite := context.WithTimeout(context.WithoutCancel(r.Context()), 55*time.Second)
+	writeCtx, stopWrite := context.WithTimeout(context.WithoutCancel(r.Context()), writeLifetime)
 	defer stopWrite()
 	source, credentialSource := "web", "json"
 	var tokenID, tokenRevision *uint64
@@ -233,9 +239,19 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 	if operation.flow != nil {
 		credentialSource = "oauth"
 	}
+	if operation.rt != nil {
+		credentialSource = "refresh_token"
+	}
 	if source == "web" {
 		if _, err := a.agyWebAuthJSONTarget(writeCtx, user, target.ID, operation.admin); err != nil {
 			agyAuthJSONLocalFailure(w, err)
+			return
+		}
+	}
+	if operation.rt != nil {
+		var valid bool
+		raw, valid = a.prepareAGYAuthJSONRT(w, writeCtx, user, target, operation, username, password)
+		if !valid {
 			return
 		}
 	}
@@ -245,7 +261,6 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	auditID := strconv.FormatUint(audit.ID, 10)
-	w.Header().Set("X-Auth-JSON-Audit-ID", auditID)
 	selection := agySelection(target)
 	selection.BeforeUpdate = func(checkCtx context.Context, info supplier.EditInfo) error {
 		if !strings.EqualFold(strings.TrimSpace(info.Account), strings.TrimSpace(target.Account)) || info.RecordID != selection.RecordID {
@@ -283,7 +298,7 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 		}
 	}
 	saveCtx, stopSave := context.WithTimeout(context.Background(), 5*time.Second)
-	unchanged, persistErr := a.store.FinishAGYAuthJSONUpdate(saveCtx, audit, status, info.RecordID, code, at)
+	_, persistErr := a.store.FinishAGYAuthJSONUpdate(saveCtx, audit, status, info.RecordID, code, at)
 	stopSave()
 	if persistErr != nil {
 		// Avoid logging raw database errors, which can contain credential data.
@@ -298,39 +313,19 @@ func (a *app) runAGYAccountAuthJSONUpdate(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	message := "Auth JSON updated. Account status is updated by scheduled background checks."
 	if persistErr != nil {
-		message = "Auth JSON updated, but local metadata could not be saved. Reload the account before trying again."
-	} else if !unchanged {
-		message = "Auth JSON updated, but this local account changed during the request. Reload its current data."
-	}
-	// Read the saved projection only; no collection, submission, or sync job.
-	readBase := context.Background()
-	if operation.token == nil {
-		// Preserve the website request's pinned exchange rate for this response.
-		readBase = context.WithoutCancel(r.Context())
-	}
-	readCtx, stopRead := context.WithTimeout(readBase, 5*time.Second)
-	var result any
-	var lookupErr error
-	if operation.token != nil {
-		var account core.AccountDTO
-		account, lookupErr = a.store.LookupAGYSyncedAccountForUser(readCtx, user.ID, "tk-register-0", target.Account)
-		if lookupErr == nil {
-			result = publicAccountLookup(account, user.Email, values.Int("account_sync_interval_seconds"))
+		// The supplier write succeeded, but the atomic audit/job transaction did
+		// not commit. Do not acknowledge completion or encourage replaying it.
+		problem := authJSONProblem{503, "AUTH_JSON_UPDATE_UNCONFIRMED", "The supplier updated Auth JSON, but the local record could not be confirmed. Do not repeat the update; contact an administrator."}
+		if operation.flow != nil {
+			operation.flow.finish(context.Background(), a, "unknown", map[string]any{"code": problem.code, "message": problem.message})
 		}
-	} else {
-		var account core.AccountDTO
-		account, lookupErr = a.store.AGYAccount(readCtx, user.ID, target.ID, operation.admin)
-		if lookupErr == nil {
-			result = account
-		}
+		agyAuthJSONFail(w, problem)
+		return
 	}
-	stopRead()
-	if lookupErr != nil {
-		message = "Auth JSON updated, but saved account data could not be loaded. Reload the account."
-	}
-	response := map[string]any{"updated": true, "audit_id": auditID, "refresh_status": "not_requested", "refresh_message": message, "account": result, "updated_at": at}
+	// Background synchronization stays internal. No projection query or polling
+	// handle is needed to acknowledge a successful credential update.
+	response := map[string]any{"updated": true}
 	if operation.flow != nil {
 		operation.flow.finish(context.Background(), a, status, response)
 	}

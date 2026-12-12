@@ -25,6 +25,9 @@ func (c *Client) CheckAGYAuthJSON(ctx context.Context, username, password string
 		return EditInfo{}, err
 	}
 	row, err := s.findAGYEditAccount(ctx, username, password, target)
+	if err == nil && row.info.Editable {
+		_, err = row.agyRegistrationDate()
+	}
 	return row.info, err
 }
 
@@ -181,20 +184,28 @@ func (r *editRecord) checkAGYAuthJSONEligibility() error {
 	return nil
 }
 
-func (r editRecord) agyAuthJSONUpdateBody(authJSON json.RawMessage) (map[string]any, error) {
+func (r editRecord) agyRegistrationDate() (string, error) {
 	// Legacy accounts may predate the supplier's required registration date.
 	// Never invent one from the current date, plan dates or creation timestamp.
 	var registrationDate string
 	if raw, exists := r.config["register_time"]; exists && string(raw) != "null" {
 		if common.Unmarshal(raw, &registrationDate) != nil {
-			return nil, safeError(CodeContractMismatch)
+			return "", safeError(CodeContractMismatch)
 		}
 	}
 	if strings.TrimSpace(registrationDate) == "" {
-		return nil, &Error{Code: CodeAGYRegistrationDateRequired, Message: "This AGY account has no registration date. Add register_time through Edit account before updating Auth JSON.", RequestNotSent: true}
+		return "", &Error{Code: CodeAGYRegistrationDateRequired, Message: "This AGY account has no registration date. Add register_time through Edit account before updating Auth JSON.", RequestNotSent: true}
 	}
 	if _, err := time.Parse("2006-01-02", registrationDate); err != nil {
-		return nil, safeError(CodeContractMismatch)
+		return "", safeError(CodeContractMismatch)
+	}
+	return registrationDate, nil
+}
+
+func (r editRecord) agyAuthJSONUpdateBody(authJSON json.RawMessage) (map[string]any, error) {
+	registrationDate, err := r.agyRegistrationDate()
+	if err != nil {
+		return nil, err
 	}
 	body := map[string]any{
 		"provider": "agy", "model": r.Model, "account_type": 2,
