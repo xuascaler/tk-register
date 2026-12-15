@@ -1,4 +1,4 @@
-// Package agybilling parses AGY daily bills independently of Claude billing.
+// Package agybilling parses AGY supplier bills for daily collection and exports.
 // Supplier amounts are already CNY yuan; cumulative usage is never a fallback.
 package agybilling
 
@@ -41,6 +41,7 @@ type DailyRow struct {
 // when the collection result is committed. A changed mapping cannot receive it.
 type DailyAccount struct {
 	LocalAccountID, IdentityKey, Account, PlatformAccountID, Error string
+	EmailMismatch                                                  bool
 	Rows                                                           []DailyRow
 }
 
@@ -90,10 +91,51 @@ func (row *DailyRow) add(other DailyRow) error {
 	return nil
 }
 
-// Daily accepts a complete single-day workbook. Rows from unrelated accounts
-// are ignored; conflicting IDs/emails invalidate only the affected targets.
+// Daily accepts a complete single-day workbook. Only a unique platform ID
+// assigns usage. A differing email flags the account without losing its rows.
 // A verified target absent from a valid workbook has a known empty bill.
 func Daily(data []byte, accounts []Account) ([]DailyAccount, error) {
+	grouped := make([]map[string]*DailyRow, len(accounts))
+	matches, err := readBills(data, accounts, func(i int, line DailyRow) error {
+		if grouped[i] == nil {
+			grouped[i] = map[string]*DailyRow{}
+		}
+		row := grouped[i][line.Model]
+		if row == nil {
+			row = &DailyRow{Model: line.Model, InputTokens: "0", OutputTokens: "0", CacheReadTokens: "0", CacheWriteTokens: "0", CostCNY: "0"}
+			grouped[i][line.Model] = row
+		}
+		return row.add(line)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DailyAccount, 0, len(matches))
+	for _, match := range matches {
+		result := DailyAccount{
+			LocalAccountID: match.target.LocalAccountID, IdentityKey: match.target.IdentityKey,
+			Account: match.target.Account, PlatformAccountID: match.target.PlatformAccountID,
+			Error: match.issue, EmailMismatch: match.emailMismatch, Rows: []DailyRow{},
+		}
+		for _, row := range grouped[match.input] {
+			result.Rows = append(result.Rows, *row)
+		}
+		sort.Slice(result.Rows, func(a, b int) bool { return result.Rows[a].Model < result.Rows[b].Model })
+		out = append(out, result)
+	}
+	return out, nil
+}
+
+type billMatch struct {
+	target        Account
+	input         int
+	issue         string
+	emailMismatch bool
+}
+
+// readBills checks local ID ownership before passing matched rows in supplier
+// order to the caller. Each match references the first occurrence in accounts.
+func readBills(data []byte, accounts []Account, consume func(int, DailyRow) error) ([]billMatch, error) {
 	if len(data) == 0 || len(data) > maxInputBytes {
 		return nil, ErrFormat
 	}
@@ -138,47 +180,31 @@ func Daily(data []byte, accounts []Account) ([]DailyAccount, error) {
 		}
 	}
 
-	out := make([]DailyAccount, 0, len(accounts))
-	idOwners, emailOwners, seen := map[string][]int{}, map[string][]int{}, map[string]bool{}
-	for _, account := range accounts {
+	out := make([]billMatch, 0, len(accounts))
+	idOwners, seen := map[string][]int{}, map[string]bool{}
+	for input, account := range accounts {
 		key := account.LocalAccountID + ":" + account.IdentityKey
-		if seen[key] {
+		if account.LocalAccountID != "" && seen[key] {
 			continue
 		}
 		seen[key] = true
 		i := len(out)
-		result := DailyAccount{LocalAccountID: account.LocalAccountID, IdentityKey: account.IdentityKey, Account: account.Account, PlatformAccountID: strings.TrimSpace(account.PlatformAccountID), Rows: []DailyRow{}}
-		if !validID(result.PlatformAccountID) {
-			result.Error = "Platform account ID is missing or invalid."
-		}
-		if normalized(account.Account) == "" {
-			result.Error = "The saved account email is missing."
+		account.PlatformAccountID = strings.TrimSpace(account.PlatformAccountID)
+		result := billMatch{target: account, input: input}
+		if !validID(account.PlatformAccountID) {
+			result.issue = "Platform account ID is missing or invalid."
+		} else {
+			idOwners[account.PlatformAccountID] = append(idOwners[account.PlatformAccountID], i)
 		}
 		out = append(out, result)
-		if validID(result.PlatformAccountID) {
-			idOwners[result.PlatformAccountID] = append(idOwners[result.PlatformAccountID], i)
-		}
-		emailOwners[normalized(account.Account)] = append(emailOwners[normalized(account.Account)], i)
 	}
 	for _, indices := range idOwners {
 		if len(indices) > 1 {
 			for _, i := range indices {
-				out[i].Error = "Multiple local accounts share this platform account ID."
+				out[i].issue = "Multiple local accounts share this platform account ID."
 			}
 		}
 	}
-	for _, indices := range emailOwners {
-		if len(indices) > 1 {
-			for _, i := range indices {
-				out[i].Error = "Multiple local account records share this email."
-			}
-		}
-	}
-	type entry struct {
-		cells     []string
-		id, email string
-	}
-	entries := []entry{}
 	for n := 0; rows.Next(); n++ {
 		if n >= MaxRows {
 			return nil, ErrFormat
@@ -205,68 +231,38 @@ func Daily(data []byte, accounts []Account) ([]DailyAccount, error) {
 		if (label == "合计" || label == "总计" || label == "total" || label == "grand total") && id == "" {
 			continue
 		}
-		if !validID(id) || label == "" {
+		if !validID(id) {
 			return nil, ErrFormat
 		}
-		entries = append(entries, entry{row, id, label})
-		for _, i := range idOwners[id] {
-			if normalized(out[i].Account) != label {
-				out[i].Error = "The supplier email does not match the saved platform account ID."
-			}
-		}
-		for _, i := range emailOwners[label] {
-			if out[i].PlatformAccountID != id {
-				out[i].Error = "The supplier export contains a different platform account ID for this email."
-			}
-		}
-	}
-	if rows.Error() != nil {
-		return nil, ErrFormat
-	}
-	grouped := make([]map[string]*DailyRow, len(out))
-	for _, e := range entries {
-		indices := idOwners[e.id]
-		if len(indices) != 1 {
+		owners := idOwners[id]
+		if len(owners) != 1 {
 			continue
 		}
-		i := indices[0]
-		if out[i].Error != "" {
-			continue
+		match := &out[owners[0]]
+		if label == "" || normalized(match.target.Account) != label {
+			match.emailMismatch = true
 		}
-		model := strings.TrimSpace(e.cells[2])
+		model := strings.TrimSpace(row[2])
 		if model == "" || len(model) > 254 {
 			return nil, ErrFormat
 		}
 		for c := 3; c <= 6; c++ {
-			e.cells[c] = strings.TrimSpace(e.cells[c])
-			if !integerPattern.MatchString(e.cells[c]) {
+			row[c] = strings.TrimSpace(row[c])
+			if !integerPattern.MatchString(row[c]) {
 				return nil, ErrFormat
 			}
 		}
-		cost := strings.TrimSpace(e.cells[7])
+		cost := strings.TrimSpace(row[7])
 		if !decimalPattern.MatchString(cost) {
 			return nil, ErrFormat
 		}
-		if grouped[i] == nil {
-			grouped[i] = map[string]*DailyRow{}
-		}
-		row := grouped[i][model]
-		if row == nil {
-			row = &DailyRow{Model: model, InputTokens: "0", OutputTokens: "0", CacheReadTokens: "0", CacheWriteTokens: "0", CostCNY: "0"}
-			grouped[i][model] = row
-		}
-		if err := row.add(DailyRow{InputTokens: e.cells[3], OutputTokens: e.cells[4], CacheReadTokens: e.cells[5], CacheWriteTokens: e.cells[6], CostCNY: cost}); err != nil {
+		line := DailyRow{Model: model, InputTokens: row[3], OutputTokens: row[4], CacheReadTokens: row[5], CacheWriteTokens: row[6], CostCNY: cost}
+		if err := consume(match.input, line); err != nil {
 			return nil, err
 		}
 	}
-	for i, models := range grouped {
-		if out[i].Error != "" {
-			continue
-		}
-		for _, row := range models {
-			out[i].Rows = append(out[i].Rows, *row)
-		}
-		sort.Slice(out[i].Rows, func(a, b int) bool { return out[i].Rows[a].Model < out[i].Rows[b].Model })
+	if rows.Error() != nil {
+		return nil, ErrFormat
 	}
 	return out, nil
 }

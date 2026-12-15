@@ -84,6 +84,8 @@ func TestDailyUsageIdempotencyEmptyDaysStaleDataRateAndIdentity(t *testing.T) {
 	}
 	result := billing.DailyAccount{LocalAccountID: idString(account.ID), IdentityKey: account.IdentityKey, Rows: []billing.DailyRow{{Model: "claude-test", InputTokens: "9007199254740993", OutputTokens: "20", CacheReadTokens: "30", CacheWriteTokens: "40", CostCNY: "72.5"}}}
 	for i := 0; i < 2; i++ {
+		// The warning belongs to the first successful bill, even after a clean retry.
+		result.EmailMismatch = i == 0
 		if err = s.SaveDailyUsageAccount(ctx, *job, result, now); err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +106,7 @@ func TestDailyUsageIdempotencyEmptyDaysStaleDataRateAndIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = s.AccountDailyUsage(ctx, account.ID, "2026-11-14", "2026-11-14")
-	if err != nil || len(out.Rows) != 1 || out.Days[0].Status != "stale" {
+	if err != nil || len(out.Rows) != 1 || !out.Days[0].EmailMismatch || out.Days[0].Status != "stale" {
 		t.Fatal("failure lost success", out, err)
 	}
 	result.Error = ""
@@ -112,7 +114,7 @@ func TestDailyUsageIdempotencyEmptyDaysStaleDataRateAndIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = s.AccountDailyUsage(ctx, account.ID, "2026-11-14", "2026-11-14")
-	if err != nil || len(out.Rows) != 1 || out.Rows[0].InputTokens != "9007199254740993" || out.Days[0].Status != "complete" || out.Days[0].CollectedAt == nil {
+	if err != nil || len(out.Rows) != 1 || out.Rows[0].InputTokens != "9007199254740993" || !out.Days[0].EmailMismatch || out.Days[0].Status != "complete" || out.Days[0].CollectedAt == nil {
 		t.Fatal("a later empty bill must not revise a saved successful day", out, err)
 	}
 	s.DB.Model(&SyncedAccount{}).Where("id = ?", account.ID).Update("identity_key", "new-lifetime")

@@ -29,7 +29,7 @@ function dailyFixture(params, mode, modelDetails = true) {
   for (let index = 0; index < count; index++) {
     const date = new Date(Date.parse(start) + index * 86400000).toISOString().slice(0, 10);
     const collected = mode !== 'pending' && !(count > 1 && index === 0);
-    days.push({ date, status: collected ? 'complete' : 'pending', collected_at: collected ? timestamp : null });
+    days.push({ date, email_mismatch: mode === 'full' && index === 2, status: collected ? 'complete' : 'pending', collected_at: collected ? timestamp : null });
     if (collected && mode !== 'zero' && !(count > 1 && index === 1)) rows.push(
       { date, model: 'gemini-example', input_tokens: '9007199254740993', output_tokens: '10', cache_read_tokens: '0', cache_write_tokens: '0', cost_cny: '9.00000000', cost_usd: 1.25 },
       { date, model: 'claude-example', input_tokens: '7', output_tokens: '20', cache_read_tokens: '30', cache_write_tokens: '40', cost_cny: '18.00000000', cost_usd: 2.5 },
@@ -170,8 +170,13 @@ try {
     await expect(daily.getByRole('heading', { name: 'Daily breakdown', exact: true })).toBeVisible();
     assert.equal(calls.filter(call => call.path.endsWith('/daily-usage')).length, beforeTabReads, 'Switching from the compact view must reuse the same loaded daily data');
     await expect(daily.locator('.daily-summary strong').first()).toHaveText('18.75 $');
+    const mismatchNotice = daily.locator('details.daily-data-notice');
+    await expect(mismatchNotice).toContainText('Usage and amount are included.');
+    await mismatchNotice.locator('summary').click();
+    await expect(mismatchNotice.locator('time')).toBeVisible();
     await daily.getByRole('button', { name: 'Yesterday', exact: true }).click();
     await expect(daily.locator('.daily-summary strong').first()).toHaveText('3.75 $');
+    await expect(mismatchNotice).toHaveCount(0);
     await expect(daily.locator('.daily-summary strong').nth(1)).toHaveText('9,007,199,254,741,000');
     const yesterdayQuery = new URLSearchParams(calls.filter(call => call.path.endsWith('/daily-usage')).at(-1).query);
     assert.equal(yesterdayQuery.get('start_date'), yesterdayQuery.get('end_date'));

@@ -67,7 +67,7 @@ func billJobDTO(job core.BillExportJob, includeSource bool) map[string]any {
 	}
 	summaryCount := job.AccountCount
 	if job.UsageSource == "modified" {
-		summaryCount = job.MatchedAccountCount + job.ReviewAccountCount
+		summaryCount = job.MatchedAccountCount + job.ReviewAccountCount - job.IncludedReviewCount
 	}
 	users := billExportSelectedUsers(job)
 	result := map[string]any{
@@ -404,20 +404,33 @@ func (a *app) processBillExport(parent context.Context) error {
 	if err != nil {
 		return finishFailure("REPORT_FAILED", "The filtered report could not be saved.")
 	}
-	matched := 0
-	for _, row := range report.Summary {
-		if row.Status == "matched" {
-			matched++
-		}
-	}
 	save, stop := context.WithTimeout(context.Background(), 15*time.Second)
 	defer stop()
-	err = a.store.CompleteBillExport(save, job.ID, token, core.BillExportResult{ReportJSON: string(reportJSON), Artifact: artifact, MatchedAccountCount: matched, ReviewAccountCount: len(report.Review), RowCount: len(report.Details), TotalCNY: report.TotalCNY}, time.Now().UTC())
+	err = a.store.CompleteBillExport(save, job.ID, token, billExportResult(report, reportJSON, artifact), time.Now().UTC())
 	if err != nil {
 		return finishFailure("REPORT_SAVE_FAILED", "The report could not be saved. It may exceed the supported size; select a shorter date range.")
 	}
 	return nil
 }
+
+func billExportResult(report billing.Report, reportJSON, artifact []byte) core.BillExportResult {
+	result := core.BillExportResult{
+		ReportJSON: string(reportJSON), Artifact: artifact,
+		ReviewAccountCount: len(report.Review), RowCount: len(report.Details), TotalCNY: report.TotalCNY,
+	}
+	// Billed accounts with a warning also appear in the review sheet. Count
+	// them once in the summary, including when their cost is exactly zero.
+	for _, row := range report.Summary {
+		if row.RowCount > 0 && row.AmountCNY != nil {
+			result.MatchedAccountCount++
+			if row.Status == "needs_review" {
+				result.IncludedReviewCount++
+			}
+		}
+	}
+	return result
+}
+
 func billString(value *string) string {
 	if value == nil {
 		return ""

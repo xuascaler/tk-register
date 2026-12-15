@@ -28,7 +28,7 @@ func OpenAGYWorker(driver, dsn, encryptionKey string) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{DB: db, aead: aead, macKey: key[:]}
-	for _, model := range []any{&Setting{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYOverviewSummary{}, &AGYOverviewDailySummary{}, &AGYOverviewRefreshRequest{}} {
+	for _, model := range []any{&Setting{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYOverviewSummary{}, &AGYOverviewDailySummary{}, &AGYOverviewRefreshRequest{}, &AGYBillExportJob{}, &AGYBillExportUser{}, &AGYBillExportAccount{}} {
 		if !db.Migrator().HasTable(model) {
 			store.Close()
 			return nil, errors.New("AGY account schema is not ready; start the web process first")

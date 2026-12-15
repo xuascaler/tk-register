@@ -60,9 +60,15 @@ func runAGYAccountProcess() error {
 		defer close(overviewDone)
 		a.runAGYOverviewSummaries(ctx)
 	}()
+	exportDone := make(chan struct{})
+	go func() {
+		defer close(exportDone)
+		a.runAGYBillExports(ctx)
+	}()
 	a.runAGYAccountWorker(ctx)
 	cancel()
 	<-dailyDone
 	<-overviewDone
+	<-exportDone
 	return nil
 }

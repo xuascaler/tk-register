@@ -89,6 +89,7 @@ export const accountMessages: Record<string, string> = {
   'Daily breakdown': '每日明细',
   'Daily chart metric': '每日用量图表指标',
   'Daily data through {{date}}': '每日数据截至 {{date}}',
+  'The platform account ID matches, but the email differs. Usage and amount are included.': '平台账号 ID 匹配，邮箱不一致。用量和金额已计入。',
   'Daily details are available for only part of this period.': '此时段内仅部分日期有每日明细。',
   'Daily tokens and cost,': '每日 Token 用量和费用，',
   'Daily trend': '每日趋势',

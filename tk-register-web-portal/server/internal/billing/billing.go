@@ -16,6 +16,7 @@ import (
 )
 
 const MaxRows = 50000
+const EmailMismatchReason = "The platform account ID matches, but the email differs. Usage and amount are included."
 const maxInputBytes = 16 << 20
 const maxUnzippedBytes = 64 << 20
 const submittedLayout = "2006-01-02 15:04:05"
@@ -101,16 +102,22 @@ func submittedTime(value *time.Time) string {
 	return value.In(beijing).Format(submittedLayout)
 }
 
+// SubmittedTime uses the same Beijing wall time for all export detail rows.
+func (a Account) SubmittedTime() string { return submittedTime(a.LatestSubmittedAt) }
+
+// NewReport initializes the common columns and empty result lists.
+func NewReport() Report { return emptyReport() }
+
 func emptyReport() Report {
 	columns := append([]string{"Username", sourceColumns[0], sourceColumns[1], "Submitted"}, sourceColumns[2:8]...)
 	return Report{Summary: []Summary{}, Details: [][]string{}, Columns: columns, Review: []Review{}, TotalCNY: "0.00", Currency: "CNY"}
 }
 
-// selectAccounts counts inherited visibility once and excludes conflicting local
-// ownership. Missing upstream IDs do not prevent exports of local ledger lines.
-func selectAccounts(accounts []Account, requirePlatformID bool) ([]Account, map[string]int, map[string]int, map[int]string) {
+// selectAccounts counts inherited visibility once. Only platform IDs establish
+// supplier ownership. Different IDs can legitimately share an email address.
+// Missing upstream IDs do not prevent exports of local ledger lines.
+func selectAccounts(accounts []Account, requirePlatformID bool) ([]Account, map[string]int, map[int]string) {
 	idOwner := map[string]int{}
-	emailOwner := map[string]int{}
 	seenLocal := map[string]bool{}
 	selected := []Account{}
 	conflicts := map[int]string{}
@@ -122,27 +129,47 @@ func selectAccounts(accounts []Account, requirePlatformID bool) ([]Account, map[
 		seenLocal[key] = true
 		i := len(selected)
 		selected = append(selected, a)
-		email := normalized(a.Account)
 		id := strings.TrimSpace(a.PlatformAccountID)
-		if !validID(id) && requirePlatformID {
-			conflicts[i] = "Platform account ID is missing or invalid."
-		}
-		if validID(id) {
-			if other, ok := idOwner[id]; ok {
-				conflicts[i] = "Multiple local accounts share this platform account ID."
-				conflicts[other] = conflicts[i]
-			} else {
-				idOwner[id] = i
+		if !validID(id) {
+			if requirePlatformID {
+				conflicts[i] = "Platform account ID is missing or invalid."
 			}
+			continue
 		}
-		if other, ok := emailOwner[email]; ok {
-			conflicts[i] = "Multiple local account records share this email."
+		if other, ok := idOwner[id]; ok {
+			conflicts[i] = "Multiple local accounts share this platform account ID."
 			conflicts[other] = conflicts[i]
 		} else {
-			emailOwner[email] = i
+			idOwner[id] = i
 		}
 	}
-	return selected, idOwner, emailOwner, conflicts
+	return selected, idOwner, conflicts
+}
+
+// A blocked account has no amount. A warning retains the rows and amount,
+// including an explicit zero, and appears once in the review sheet.
+func (r *Report) addSummary(a Account, rows int, total *big.Rat, conflict string, emailMismatch bool) {
+	s := Summary{Username: a.Username, Account: a.Account, PlatformAccountID: strings.TrimSpace(a.PlatformAccountID), LatestSubmittedAt: a.LatestSubmittedAt, Plan: a.Plan, RowCount: rows}
+	switch {
+	case conflict != "":
+		s.Status, s.Reason = "needs_review", conflict
+	case rows == 0:
+		s.Status = "no_bills"
+		s.Reason = "No bill rows were returned for this account in the selected dates."
+		v := "0.00"
+		s.AmountCNY = &v
+	default:
+		s.Status = "matched"
+		v := amount(total)
+		s.AmountCNY = &v
+		if emailMismatch {
+			s.Status, s.Reason = "needs_review", EmailMismatchReason
+		}
+	}
+	if s.Status == "needs_review" {
+		r.Review = append(r.Review, Review{Username: s.Username, Account: s.Account, PlatformAccountID: s.PlatformAccountID, Reason: s.Reason})
+	}
+	r.Summary = append(r.Summary, s)
 }
 
 func Filter(data []byte, accounts []Account) (Report, error) {
@@ -190,11 +217,12 @@ func Filter(data []byte, accounts []Account) (Report, error) {
 			return out, ErrFormat
 		}
 	}
-	type entry struct {
-		row       []string
-		id, email string
-	}
-	entries := []entry{}
+	selected, idOwner, conflicts := selectAccounts(accounts, true)
+	totals := make([]*big.Rat, len(selected))
+	counts := make([]int, len(selected))
+	emailMismatch := make([]bool, len(selected))
+	total := new(big.Rat)
+	details := [][]string{}
 	for n := 0; rows.Next(); n++ {
 		if n >= MaxRows {
 			return out, ErrFormat
@@ -219,41 +247,21 @@ func Filter(data []byte, accounts []Account) (Report, error) {
 		}
 		// Only known footer labels are ignored; original supplier grand totals must
 		// not survive filtering or count towards the selected user's total.
-		label := normalized(row[0])
-		if (label == "合计" || label == "总计" || label == "total" || label == "grand total") && strings.TrimSpace(row[1]) == "" {
+		email := normalized(row[0])
+		id := strings.TrimSpace(row[1])
+		if (email == "合计" || email == "总计" || email == "total" || email == "grand total") && id == "" {
 			continue
 		}
-		id := strings.TrimSpace(row[1])
-		email := normalized(row[0])
-		if !validID(id) || email == "" {
+		if !validID(id) {
 			return out, ErrFormat
 		}
-		entries = append(entries, entry{row, id, email})
-	}
-	if rows.Error() != nil {
-		return out, ErrFormat
-	}
-	selected, idOwner, emailOwner, conflicts := selectAccounts(accounts, true)
-	for _, e := range entries {
-		if i, ok := idOwner[e.id]; ok && normalized(selected[i].Account) != e.email {
-			conflicts[i] = "The supplier email does not match the saved platform account ID."
-		}
-		if i, ok := emailOwner[e.email]; ok && strings.TrimSpace(selected[i].PlatformAccountID) != e.id {
-			conflicts[i] = "The supplier export contains a different platform account ID for this email."
-		}
-	}
-	totals := make([]*big.Rat, len(selected))
-	counts := make([]int, len(selected))
-	total := new(big.Rat)
-	for _, e := range entries {
-		i, ok := idOwner[e.id]
+		i, ok := idOwner[id]
 		if !ok || conflicts[i] != "" {
 			continue
 		}
-		if e.email != normalized(selected[i].Account) {
-			return out, ErrFormat
+		if email == "" || email != normalized(selected[i].Account) {
+			emailMismatch[i] = true
 		}
-		row := append([]string(nil), e.row[:8]...)
 		for col := 3; col <= 6; col++ {
 			if !integerPattern.MatchString(strings.TrimSpace(row[col])) {
 				return out, ErrFormat
@@ -279,26 +287,15 @@ func Filter(data []byte, accounts []Account) (Report, error) {
 		total.Add(total, value)
 		counts[i]++
 		// Add local metadata only after validating the unchanged supplier contract.
-		row = append([]string{selected[i].Username, row[0], row[1], submittedTime(selected[i].LatestSubmittedAt)}, row[2:]...)
-		out.Details = append(out.Details, row)
+		row = append([]string{selected[i].Username, row[0], row[1], submittedTime(selected[i].LatestSubmittedAt)}, row[2:8]...)
+		details = append(details, row)
 	}
+	if rows.Error() != nil {
+		return out, ErrFormat
+	}
+	out.Details = details
 	for i, a := range selected {
-		s := Summary{Username: a.Username, Account: a.Account, PlatformAccountID: strings.TrimSpace(a.PlatformAccountID), LatestSubmittedAt: a.LatestSubmittedAt, Plan: a.Plan, RowCount: counts[i]}
-		if reason := conflicts[i]; reason != "" {
-			s.Status = "needs_review"
-			s.Reason = reason
-			out.Review = append(out.Review, Review{Username: s.Username, Account: s.Account, PlatformAccountID: s.PlatformAccountID, Reason: reason})
-		} else if counts[i] == 0 {
-			s.Status = "no_bills"
-			s.Reason = "No bill rows were returned for this account in the selected dates."
-			v := "0.00"
-			s.AmountCNY = &v
-		} else {
-			s.Status = "matched"
-			v := amount(totals[i])
-			s.AmountCNY = &v
-		}
-		out.Summary = append(out.Summary, s)
+		out.addSummary(a, counts[i], totals[i], conflicts[i], emailMismatch[i])
 	}
 	out.TotalCNY = amount(total)
 	return out, nil
@@ -307,6 +304,14 @@ func Filter(data []byte, accounts []Account) (Report, error) {
 // Workbook creates a new file from filtered data only. All account/model text is
 // written as literal strings, so supplier-controlled text cannot become formulas.
 func Workbook(r Report) ([]byte, error) {
+	return workbookWithTitle(r, "Claude bill export")
+}
+
+func AGYWorkbook(r Report) ([]byte, error) {
+	return workbookWithTitle(r, "AGY bill export")
+}
+
+func workbookWithTitle(r Report, title string) ([]byte, error) {
 	if r.Currency != "CNY" || len(r.Details) > MaxRows {
 		return nil, ErrFormat
 	}
@@ -391,7 +396,7 @@ func Workbook(r Report) ([]byte, error) {
 		return f.SetCellStyle(sheet, cell, cell, dateStyle)
 	}
 	setup := func(sheet string, headers []string) error {
-		if e := write(sheet, 1, []string{"Claude bill export"}); e != nil {
+		if e := write(sheet, 1, []string{title}); e != nil {
 			return e
 		}
 		if e := f.SetCellStyle(sheet, "A1", "A1", titleStyle); e != nil {

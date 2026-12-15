@@ -17,6 +17,7 @@ type DailyRow struct {
 }
 type DailyAccount struct {
 	LocalAccountID, IdentityKey, Error string
+	EmailMismatch                      bool
 	Rows                               []DailyRow
 }
 
@@ -85,16 +86,17 @@ func Daily(data []byte, accounts []Account) ([]DailyAccount, error) {
 	index := 0
 	for _, a := range accounts {
 		key := a.LocalAccountID + ":" + a.IdentityKey
-		if seen[key] {
+		if a.LocalAccountID != "" && seen[key] {
 			continue
 		}
 		seen[key] = true
 		summary := report.Summary[index]
 		index++
 		result := DailyAccount{LocalAccountID: a.LocalAccountID, IdentityKey: a.IdentityKey, Rows: []DailyRow{}}
-		if summary.Status == "needs_review" {
+		if summary.Status == "needs_review" && summary.AmountCNY == nil {
 			result.Error = summary.Reason
 		} else {
+			result.EmailMismatch = summary.Status == "needs_review"
 			result.Rows = append(result.Rows, byID[summary.PlatformAccountID]...)
 		}
 		out = append(out, result)

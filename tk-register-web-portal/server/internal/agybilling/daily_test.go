@@ -48,7 +48,7 @@ func TestAGYDailyGroupsExactTokensAndCNYWithoutConversion(t *testing.T) {
 	if r.InputTokens != "9007199254741000" || r.CostCNY != "0.30000001" || r.CacheWriteTokens != "80" || rows[0].Rows[1].CostCNY != "1500.25" {
 		t.Fatalf("lost precision or converted yuan: %+v", rows[0].Rows)
 	}
-	if rows[0].PlatformAccountID != "41169" || rows[0].Account != "one@example.com" {
+	if rows[0].PlatformAccountID != "41169" || rows[0].Account != "one@example.com" || rows[0].EmailMismatch {
 		t.Fatal("immutable mapping missing")
 	}
 	if rows[1].Error != "" || len(rows[1].Rows) != 0 || rows[2].Error == "" {
@@ -57,10 +57,26 @@ func TestAGYDailyGroupsExactTokensAndCNYWithoutConversion(t *testing.T) {
 }
 
 func TestAGYDailyIsolatesMappingConflicts(t *testing.T) {
-	accounts := []Account{{LocalAccountID: "1", IdentityKey: "a", Account: "one@example.com", PlatformAccountID: "41169"}, {LocalAccountID: "2", IdentityKey: "b", Account: "two@example.com", PlatformAccountID: "41200"}, {LocalAccountID: "3", IdentityKey: "c", Account: "three@example.com", PlatformAccountID: "41300"}}
-	rows, err := Daily(workbook(t, line("different@example.com", "41169", "gemini", "9"), line("two@example.com", "41200", "gemini", "12.34"), line("three@example.com", "41400", "gemini", "9")), accounts)
-	if err != nil || rows[0].Error == "" || rows[2].Error == "" || len(rows[0].Rows) != 0 || len(rows[2].Rows) != 0 || rows[1].Error != "" || rows[1].Rows[0].CostCNY != "12.34" {
-		t.Fatal("identity conflicts affected unrelated account", rows, err)
+	accounts := []Account{
+		{LocalAccountID: "1", IdentityKey: "a", Account: "one@example.com", PlatformAccountID: "41169"},
+		{LocalAccountID: "2", IdentityKey: "b", Account: "two@example.com", PlatformAccountID: "41200"},
+		{LocalAccountID: "3", IdentityKey: "c", Account: "two@example.com", PlatformAccountID: "41300"},
+	}
+	rows, err := Daily(workbook(t,
+		line("two@example.com", "41169", "gemini", "9"),
+		line("one@example.com", "41169", "gemini", "0.00000001"),
+		line("two@example.com", "41200", "gemini", "12.34"),
+		line("two@example.com", "41400", "gemini", "999"),
+	), accounts)
+	if err != nil || len(rows) != 3 || rows[0].Error != "" || !rows[0].EmailMismatch || rows[0].Account != accounts[0].Account || len(rows[0].Rows) != 1 {
+		t.Fatal("expected a non-blocking email warning", rows, err)
+	}
+	want := DailyRow{Model: "gemini", InputTokens: "20", OutputTokens: "40", CacheReadTokens: "60", CacheWriteTokens: "80", CostCNY: "9.00000001"}
+	if rows[0].Rows[0] != want {
+		t.Fatal("email warning changed usage", rows[0])
+	}
+	if rows[1].Error != "" || rows[1].EmailMismatch || len(rows[1].Rows) != 1 || rows[1].Rows[0].CostCNY != "12.34" || rows[2].Error != "" || rows[2].EmailMismatch || len(rows[2].Rows) != 0 {
+		t.Fatal("same email with other IDs affected unrelated accounts", rows)
 	}
 	accounts = append(accounts, accounts[1])
 	rows, err = Daily(workbook(t, line("two@example.com", "41200", "gemini", "12.34")), accounts)
@@ -69,14 +85,22 @@ func TestAGYDailyIsolatesMappingConflicts(t *testing.T) {
 	}
 	accounts = append(accounts, Account{LocalAccountID: "4", IdentityKey: "d", Account: "other@example.com", PlatformAccountID: "41200"})
 	rows, err = Daily(workbook(t, line("two@example.com", "41200", "gemini", "12.34")), accounts)
-	if err != nil || rows[1].Error == "" || rows[3].Error == "" {
+	if err != nil || len(rows) != 4 || rows[1].Error == "" || rows[3].Error == "" || len(rows[1].Rows) != 0 || len(rows[3].Rows) != 0 {
 		t.Fatal("ambiguous local mapping accepted", rows, err)
+	}
+}
+
+func TestAGYDailyMissingSupplierEmailIsWarning(t *testing.T) {
+	accounts := []Account{{LocalAccountID: "1", Account: "one@example.com", PlatformAccountID: "41169"}}
+	rows, err := Daily(workbook(t, line("", "41169", "gemini", "0.25")), accounts)
+	if err != nil || len(rows) != 1 || rows[0].Error != "" || !rows[0].EmailMismatch || len(rows[0].Rows) != 1 || rows[0].Rows[0].CostCNY != "0.25" {
+		t.Fatal("missing supplier email lost usage or warning", rows, err)
 	}
 }
 
 func TestAGYDailyRejectsUnsupportedContract(t *testing.T) {
 	accounts := []Account{{LocalAccountID: "1", IdentityKey: "a", Account: "one@example.com", PlatformAccountID: "41169"}}
-	for _, raw := range [][]byte{[]byte("not a workbook"), workbook(t, []string{"one@example.com", "not-an-id"})} {
+	for _, raw := range [][]byte{[]byte("not a workbook"), workbook(t, []string{"one@example.com", "not-an-id"}), workbook(t, line("different@example.com", "41169", "gemini", "-1"))} {
 		if _, err := Daily(raw, accounts); !errors.Is(err, ErrFormat) {
 			t.Fatal("invalid workbook accepted", err)
 		}

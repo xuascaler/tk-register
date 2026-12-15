@@ -19,7 +19,7 @@ try {
   if(path==='/members/sources')return ok({sources:[{id:'myself',label:'myself'}]});
   if(path.endsWith('/daily-usage')){
    const start=url.searchParams.get('start_date'),end=url.searchParams.get('end_date');const days=[],rows=[];
-   for(let at=Date.parse(start);at<=Date.parse(end);at+=86400000){const date=new Date(at).toISOString().slice(0,10);days.push({date,status:'complete',collected_at:new Date().toISOString()});for(const [i,model] of ['claude-sonnet','claude-opus','claude-haiku'].entries()) rows.push({date,model,input_tokens:String(35000*(i+1)),output_tokens:String(12000*(i+1)),cache_write_tokens:String(2500*(i+1)),cache_read_tokens:String(8000*(i+1)),cost_cny:String(72*(i+1)),cost_usd:10*(i+1)});}
+   for(let at=Date.parse(start);at<=Date.parse(end);at+=86400000){const date=new Date(at).toISOString().slice(0,10);days.push({date,status:'complete',email_mismatch:date===start,collected_at:new Date().toISOString()});for(const [i,model] of ['claude-sonnet','claude-opus','claude-haiku'].entries()) rows.push({date,model,input_tokens:String(35000*(i+1)),output_tokens:String(12000*(i+1)),cache_write_tokens:String(2500*(i+1)),cache_read_tokens:String(8000*(i+1)),cost_cny:String(72*(i+1)),cost_usd:10*(i+1)});}
    rows.sort((a,b)=>b.date.localeCompare(a.date)||a.model.localeCompare(b.model));
    return ok({model_costs_enabled:true,start_date:start,end_date:end,timezone:'Asia/Shanghai',collection_time:'03:00',currency:'CNY',exchange_rate_cny_per_usd:7.2,days,rows});
   }
@@ -33,6 +33,11 @@ try {
  await page.getByRole('tab',{name:'Daily usage',exact:true}).click();
  await page.getByRole('heading',{name:'Daily breakdown'}).waitFor();
  assert.match(await page.locator('.daily-summary').innerText(),/420\.00 \$/);
+ const notice=page.locator('details.daily-data-notice');
+ assert.match(await notice.innerText(),/Usage and amount are included/);
+ await notice.locator('summary').click();
+ assert.equal(await notice.locator('time').count(),1);
+ assert.equal(await notice.locator('time').getAttribute('datetime'),await page.locator('input[type=date]').first().inputValue());
  assert.equal(await page.locator('.daily-table tbody tr').count(),20);
  await page.getByRole('button',{name:'Next',exact:true}).click();assert.equal(await page.locator('.daily-table tbody tr').count(),1);
  await page.locator('#daily-model-trigger').click();

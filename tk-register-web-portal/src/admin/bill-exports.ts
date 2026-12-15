@@ -1,8 +1,12 @@
+import type { Organization } from '../agy/types';
+
 export type BillExportUser = { id: string; email: string };
+export type BillExportSource = 'raw' | 'cache';
 export type BillExportJob = {
   id: string;
   download_filename: string;
-  model_usage_source?: 'raw' | 'cache';
+  organization?: Organization;
+  model_usage_source?: BillExportSource;
   status: 'queued' | 'fetching' | 'filtering' | 'completed' | 'failed' | 'expired';
   users?: BillExportUser[];
   user?: BillExportUser;
@@ -41,6 +45,16 @@ export type BillExportResults = {
   page_size: number;
   columns?: string[];
 };
+
+export function billExportPath(organization: Organization, id?: string) {
+  const base = organization === 'agy' ? '/admin/agy/bill-exports' : '/admin/bill-exports';
+  return id === undefined ? base : `${base}/${encodeURIComponent(id)}`;
+}
+
+export function billExportOrganization(job: Pick<BillExportJob, 'organization'>): Organization {
+  // The Claude endpoint does not include an organization field.
+  return job.organization ?? 'claude';
+}
 
 function uniqueUsers(users: BillExportUser[]) {
   const seen = new Set<string>();
@@ -92,6 +106,13 @@ export function exportDateError(start: string, end: string, today = beijingDate(
 
 export function exportRunning(job: BillExportJob | null) {
   return !!job && ['queued', 'fetching', 'filtering'].includes(job.status);
+}
+
+export function billResultLabel(item: Pick<BillExportSummary, 'status' | 'amount_cny'>) {
+  if (item.status === 'matched') return 'Matched';
+  if (item.status === 'no_bills') return 'No bill rows';
+  // A flagged bill may still contribute to totals, including an explicit zero.
+  return item.amount_cny != null ? 'Included · needs review' : 'Excluded · needs review';
 }
 
 export function billAmount(value: string | null | undefined) {

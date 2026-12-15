@@ -24,7 +24,8 @@ let browser;
 try {
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined) });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, hasTouch: true });
-  const unexpected = [], errors = [], requests = [], jobs = new Map();
+  const unexpected = [], errors = [], requests = [], exportPaths = [];
+  const jobs = { claude: new Map(), agy: new Map() };
   let failAllUsers = false, allUsersGate = null;
   page.on('pageerror', error => errors.push(error.message));
   const admin = { id: 1, email: 'admin@example.test', role: 'admin', status: 'active', created_at: '2026-11-19T00:00:00Z' };
@@ -35,15 +36,17 @@ try {
   const bulk = Array.from({ length: 128 }, (_, index) => ({ id: String(100 + index), email: `bulk${String(index + 1).padStart(3, '0')}@example.test` }));
   const catalog = [owner, member, nested, other, ...bulk];
   const account = (user, email, id) => ({ username: user.email, account: email, platform_account_id: id, latest_submitted_at: '2026-11-15T00:00:00Z', plan: 'claude/cc-max-20x', row_count: 2, amount_cny: '100.00', status: 'matched' });
+  const mismatch = 'The platform account ID matches, but the email differs. Usage and amount are included.';
   const accounts = new Map([
     ['2', account(owner, 'claude-parent@example.test', '101')],
-    ['3', account(member, 'claude-child@example.test', '102')],
+    ['3', { ...account(member, 'claude-child@example.test', '102'), status: 'needs_review', reason: mismatch }],
     ['4', account(nested, 'claude-nested@example.test', '103')],
-    ['5', account(other, 'claude-other@example.test', '104')],
+    ['5', { ...account(other, 'claude-other@example.test', ''), status: 'needs_review', reason: 'Platform account ID is missing or invalid.', row_count: 0, amount_cny: null }],
   ]);
   const selectedUsers = job => job.users || [job.user];
   const scopeIds = job => new Set(selectedUsers(job).flatMap(user => job.include_sub_users ? ({ '2': ['2', '3', '4'], '3': ['3', '4'] }[user.id] || [user.id]) : [user.id]));
-  const summaryFor = job => [...scopeIds(job)].map(id => accounts.get(id)).filter(Boolean);
+  const summaryFor = job => [...scopeIds(job)].map(id => accounts.get(id)).filter(Boolean).map(row =>
+    job.organization === 'agy' ? { ...row, account: row.account.replace('claude-', 'agy-'), plan: 'agy/pro' } : row);
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) { unexpected.push(`External request ${url.origin}`); return route.abort(); }
@@ -64,33 +67,48 @@ try {
       const users = catalog.filter(user => user.email.toLowerCase().includes(search));
       return ok({ items: users.slice((current - 1) * 10, current * 10).map(user => ({ ...admin, ...user })), page: current, page_size: 10, total: users.length });
     }
-    if (path === '/admin/bill-exports' && method === 'POST') {
+    const agy = path.startsWith('/admin/agy/');
+    const base = agy ? '/admin/agy/bill-exports' : '/admin/bill-exports';
+    const orgJobs = agy ? jobs.agy : jobs.claude;
+    if (path === base || path.startsWith(base + '/')) exportPaths.push(`${method} ${path}`);
+    if (path === base && method === 'POST') {
       const body = req.postDataJSON(); requests.push(body);
+      assert.equal(Object.hasOwn(body, 'organization'), false, 'organization is identified exclusively by URL');
       assert.equal(Object.hasOwn(body, 'user_id'), false, 'new requests must use user_ids only');
       assert.ok(body.user_ids.length > 0);
       assert.equal(new Set(body.user_ids).size, body.user_ids.length, 'each user is requested once');
       const users = body.user_ids.map(id => catalog.find(user => user.id === id));
-      const job = { id: String(requests.length), users, ...(users.length === 1 ? { user: users[0] } : {}), ...(admin.is_super_admin ? { model_usage_source: body.model_usage_source } : {}), include_sub_users: body.include_sub_users, start_date: body.start_date, end_date: body.end_date, status: 'queued', currency: 'CNY', created_at: '2026-11-22T00:00:00Z' };
-      const items = summaryFor(job), review = job.include_sub_users && scopeIds(job).has('2') ? 1 : 0;
-      Object.assign(job, { download_filename: `claude-bills_${users.length}-users_${job.id}_${body.start_date}_to_${body.end_date}.xlsx`, account_count: items.length + review, summary_count: items.length, matched_account_count: items.length, review_account_count: review, row_count: items.length * 2, total_cny: `${items.length * 100}.00` });
+      const job = { id: String(orgJobs.size + 1), ...(agy ? { organization: 'agy' } : {}), users, ...(users.length === 1 ? { user: users[0] } : {}), ...(admin.is_super_admin ? { model_usage_source: body.model_usage_source } : {}), include_sub_users: body.include_sub_users, start_date: body.start_date, end_date: body.end_date, status: 'queued', currency: 'CNY', created_at: '2026-11-22T00:00:00Z' };
+      const items = summaryFor(job), billed = items.filter(row => row.amount_cny != null);
+      Object.assign(job, { download_filename: `${job.organization || 'claude'}-bills_${users.length}-users_${job.id}_${body.start_date}_to_${body.end_date}.xlsx`, account_count: items.length, summary_count: items.length, matched_account_count: billed.length, review_account_count: items.filter(row => row.status === 'needs_review').length, row_count: billed.length * 2, total_cny: `${billed.length * 100}.00` });
       if (requests.length === 1) delete job.users; // Legacy single-user DTO remains readable.
-      jobs.set(job.id, { ...job, status: 'completed' }); return ok(job);
+      orgJobs.set(job.id, { ...job, status: 'completed' }); return ok(job);
     }
-    const match = path.match(/^\/admin\/bill-exports\/(\d+)(?:\/(results|download))?$/);
+    const match = path.match(/^\/admin\/(?:agy\/)?bill-exports\/(\d+)(?:\/(results|download))?$/);
     if (match) {
-      const job = jobs.get(match[1]);
+      const job = orgJobs.get(match[1]);
       if (!match[2]) return ok(job);
       if (match[2] === 'download') return route.fulfill({ status: 200, contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: 'Synthetic download fixture' });
       const items = summaryFor(job), view = url.searchParams.get('view');
       const columns = ['Username', 'Account', 'Platform ID', 'Submitted', 'Model', 'Input tokens', 'Output tokens', 'Cache read', 'Cache write', 'Amount (CNY)'];
-      const rows = view === 'summary' ? items : view === 'details' ? items.flatMap(item => ['fable', 'opus'].map(model => [item.username, item.account, item.platform_account_id, '2026-11-15 08:00:00', model, '10', '20', '30', '40', job.model_usage_source === 'raw' ? (model === 'fable' ? '70.00' : '30.00') : '50.00'])) : job.review_account_count ? [{ username: '', account: 'ambiguous@example.test', platform_account_id: '105', reason: 'Account ownership is ambiguous.' }] : [];
+      const models = job.organization === 'agy' ? ['gemini-pro', 'gemini-flash'] : ['fable', 'opus'];
+      const rows = view === 'summary' ? items : view === 'details' ? items.filter(row => row.amount_cny != null).flatMap(item => models.map(model => [item.username, item.account, item.platform_account_id, '2026-11-15 08:00:00', model, '10', '20', '30', '40', job.model_usage_source === 'raw' ? (model === models[0] ? '70.00' : '30.00') : '50.00'])) : items.filter(row => row.status === 'needs_review').map(({ account, platform_account_id, reason }) => ({ username: '', account, platform_account_id, reason }));
       return ok({ items: rows, columns, total: rows.length, page: 1, page_size: 20 });
     }
     unexpected.push(`${method} ${path}`);
     return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Unexpected test request' }) });
   });
   await page.goto(`${origin}/tk-register/#/config/bill_exports`);
+  const checkIncluded = async () => {
+    const flagged = page.locator('.bill-summary-table tbody tr').filter({ hasText: 'child@example.test' });
+    await expect(flagged.locator('.bill-result-label')).toHaveText('Included · needs review');
+    await expect(flagged.locator('.bill-amount')).toHaveText('100.00');
+    await expect(flagged).toContainText(mismatch);
+    await expect(page.locator('.bill-total strong')).toHaveText('300.00');
+    await expect(page.locator('.bill-review-notice')).toContainText('The total includes flagged amounts');
+  };
   const picker = page.getByRole('button', { name: 'Users', exact: true });
+  const organization = page.getByRole('combobox', { name: 'Organization', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Select users', exact: true });
   const search = page.getByRole('searchbox', { name: 'Search user email', exact: true });
   const scope = page.getByRole('switch', { name: 'Include all sub-users', exact: true });
@@ -115,6 +133,7 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'mobile page overflow');
   };
   await expect(page.getByRole('heading', { name: 'Claude bill exports', exact: true })).toBeVisible();
+  await expect(organization).toHaveText('Claude');
   await expect(page.getByText('Prepare a Claude bill export', { exact: true })).toBeVisible();
   await expect(page.getByText('Recent exports', { exact: true })).toHaveCount(0);
   await expect(picker).toContainText('Select users');
@@ -180,6 +199,7 @@ try {
   await dates();
   await generate.click();
   await expect(scope).toBeDisabled();
+  await expect(organization).toBeDisabled();
   await expect(picker).toBeDisabled();
   await expect(page.getByRole('button', { name: `Remove ${owner.email}`, exact: true })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Clear all', exact: true })).toBeDisabled();
@@ -188,6 +208,7 @@ try {
   await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(1);
   await expect(page.locator('.bill-result-title h2')).toHaveText(owner.email);
   assert.deepEqual(requests[0].user_ids, ['2']);
+  assert.equal(Object.hasOwn(requests[0], 'organization'), false, 'Claude requests preserve their original shape');
   assert.equal(requests[0].include_sub_users, false);
   assert.equal(Object.hasOwn(requests[0], 'model_usage_source'), false, 'ordinary admins do not send a source');
   await expect(page.locator('.bill-summary-table th').first()).toHaveText('Username');
@@ -203,6 +224,7 @@ try {
   assert.equal(Object.hasOwn(requests[1], 'model_usage_source'), false, 'ordinary admins still omit source with all sub-users');
   await expect(page.locator('.bill-result-scope')).toHaveText('Includes all sub-users');
   await expect(page.locator('.bill-summary-table tbody')).toContainText(nested.email);
+  await checkIncluded();
   await expect(changed).toHaveCount(0);
   await page.getByRole('tab', { name: /Bill details/ }).click();
   await expect(page.locator('.bill-details-table tbody tr')).toHaveCount(6);
@@ -210,6 +232,7 @@ try {
   await expect(page.locator('.bill-details-table tbody')).toContainText(nested.email);
   await page.getByRole('tab', { name: /Needs review/ }).click();
   await expect(page.locator('.bill-review-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.bill-review-table tbody')).toContainText(mismatch);
   await expect(page.locator('.bill-review-table tbody td').first()).toHaveText('—');
   await page.getByRole('tab', { name: /Account summary/ }).click();
   await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(3);
@@ -221,13 +244,18 @@ try {
   await expect(page.locator('.bill-result-title h2')).toHaveText(owner.email);
   await generate.click();
   await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(4);
+  await checkIncluded();
+  const excluded = page.locator('.bill-summary-table tbody tr').filter({ hasText: 'claude-other@example.test' });
+  await expect(excluded.locator('.bill-result-label')).toHaveText('Excluded · needs review');
+  await expect(excluded.locator('.bill-amount')).toHaveText('—');
+  await expect(page.locator('.bill-review-notice')).toContainText('2 accounts need review.');
   assert.deepEqual(requests[2].user_ids, ['2', '3', '5']);
   await expect(page.locator('.bill-result-title h2')).toHaveText('3 users');
   await expect(page.locator('.bill-result-users')).toHaveText(`${owner.email} · ${member.email} · ${other.email}`);
   await expect(page.getByRole('button', { name: 'Download Excel', exact: true })).toHaveCount(1);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download Excel', exact: true }).click();
-  assert.equal((await downloadPromise).suggestedFilename(), jobs.get('3').download_filename);
+  assert.equal((await downloadPromise).suggestedFilename(), jobs.claude.get('3').download_filename);
   await page.getByRole('button', { name: `Remove ${owner.email}`, exact: true }).click();
   await expect(picker).toContainText('2 users selected');
   await expect(changed).toBeVisible();
@@ -287,6 +315,7 @@ try {
   await generate.click();
   await expect(source).toBeDisabled();
   await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(3);
+  await checkIncluded();
   assert.equal(requests[4].model_usage_source, 'cache');
   assert.equal(requests[4].include_sub_users, true);
   await expect(page.locator('.bill-result-heading')).toContainText('Cache');
@@ -448,6 +477,106 @@ try {
     }
   }
   assert.equal(requests.length, 6, 'row selection, All/Clear and keyboard interactions never submit an export');
+  assert.ok(exportPaths.every(path => !path.includes('/admin/agy/')), 'all legacy Claude requests use the existing routes');
+  const agyStart = exportPaths.length;
+  const selectOrganization = async name => {
+    await page.locator('#bill-export-organization').click();
+    await page.getByRole('option', { name, exact: true }).click();
+  };
+  await selectOrganization('AGY');
+  await expect(page.getByRole('combobox', { name: '厂商', exact: true })).toHaveText('AGY');
+  await expect(page.getByRole('heading', { name: 'AGY 账单导出', exact: true })).toBeVisible();
+  await expect(page.getByText('准备导出 AGY 账单', { exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: '数据来源', exact: true })).toHaveText('原始数据');
+  await page.screenshot({ path: resolve(output, 'agy-mobile-zh.png'), fullPage: true });
+
+  // Switching organizations keeps the desired scope, clears previous results,
+  // and remembers each source separately. No export is created on selection.
+  await page.evaluate(() => localStorage.setItem('tk-register.language', 'en-US'));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.reload();
+  await expect(organization).toHaveText('Claude');
+  await selectUsers([owner, member]);
+  await dates();
+  await scope.check();
+  await source.click();
+  await page.getByRole('option', { name: 'Cache', exact: true }).click();
+  await selectOrganization('AGY');
+  await expect(source).toHaveText('Raw');
+  await expect(page.getByRole('heading', { name: 'AGY bill exports', exact: true })).toBeVisible();
+  await expect(page.getByText('Prepare an AGY bill export', { exact: true })).toBeVisible();
+  assert.equal(requests.length, 6);
+  await generate.click();
+  await expect(organization).toBeDisabled();
+  await expect(source).toBeDisabled();
+  await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(3);
+  assert.deepEqual(requests[6], { user_ids: ['2', '3'], start_date: '2026-11-15', end_date: '2026-11-21', include_sub_users: true, model_usage_source: 'raw' });
+  await expect(page.locator('.bill-result-heading')).toContainText('AGY');
+  await expect(page.locator('.bill-result-heading')).toContainText('Raw');
+  await expect(page.locator('.bill-summary-table tbody')).toContainText('agy/pro');
+  await checkIncluded();
+  await page.getByRole('tab', { name: /Bill details/ }).click();
+  await expect(page.locator('.bill-details-table tbody')).toContainText('gemini-pro');
+  await page.getByRole('tab', { name: /Needs review/ }).click();
+  await expect(page.locator('.bill-review-table tbody tr')).toHaveCount(1);
+  await expect(page.locator('.bill-review-table tbody')).toContainText(mismatch);
+  await selectOrganization('Claude');
+  await expect(source).toHaveText('Cache');
+  await expect(page.locator('.bill-export-result')).toHaveCount(0);
+  await selectOrganization('AGY');
+  await expect(source).toHaveText('Raw');
+  await expect(page.locator('.bill-export-result')).toHaveCount(0);
+  await source.click();
+  await page.getByRole('option', { name: 'Cache', exact: true }).click();
+  await generate.click();
+  await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(3);
+  assert.deepEqual(requests[7], { ...requests[6], model_usage_source: 'cache' });
+  await expect(page.locator('.bill-result-heading')).toContainText('Cache');
+  await checkIncluded();
+  const switchLanguage = language => page.evaluate(value => {
+    const key = 'tk-register.language';
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
+  }, language);
+  await switchLanguage('zh-CN');
+  await expect(page.locator('.bill-summary-table .is-review')).toHaveText('已计入 · 待核查');
+  await expect(page.locator('.bill-review-notice')).toContainText('1 个账号待核查。');
+  await page.getByRole('tab', { name: /待核查/ }).click();
+  await expect(page.locator('.bill-review-table tbody')).toContainText('平台账号 ID 匹配，邮箱不一致。用量和金额已计入。');
+  await switchLanguage('en-US');
+  const downloadAGY = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Excel', exact: true }).click();
+  assert.match((await downloadAGY).suggestedFilename(), /^agy-bills_.*\.xlsx$/);
+  await page.screenshot({ path: resolve(output, 'agy-superadmin-desktop.png'), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await assertMobile();
+  await organization.click();
+  const orgRect = await page.getByRole('listbox', { name: 'Organization' }).boundingBox();
+  assert.ok(orgRect.x >= 0 && orgRect.x + orgRect.width <= 320);
+  await organization.press('Escape');
+
+  admin.is_super_admin = false;
+  await page.reload();
+  await selectOrganization('AGY');
+  await expect(source).toHaveCount(0);
+  await selectUsers([owner]);
+  await generate.click();
+  await expect(page.locator('.bill-summary-table tbody tr')).toHaveCount(1);
+  assert.equal(Object.hasOwn(requests[8], 'organization'), false);
+  assert.equal(Object.hasOwn(requests[8], 'model_usage_source'), false);
+  await expect(page.locator('.bill-result-heading')).toContainText('AGY');
+  await expect(page.locator('.bill-result-heading')).not.toContainText(/Cache|Raw/);
+  await assertMobile();
+  const agyPaths = exportPaths.slice(agyStart);
+  assert.equal(agyPaths.filter(value => value === 'POST /admin/agy/bill-exports').length, 3);
+  assert.ok(agyPaths.every(value => value.includes('/admin/agy/bill-exports')), 'AGY jobs never use the Claude results, progress or download routes');
+  assert.ok(jobs.claude.has('1') && jobs.agy.has('1'), 'regression fixture has overlapping task IDs');
+  for (const id of jobs.agy.keys()) {
+    assert.ok(agyPaths.includes(`GET /admin/agy/bill-exports/${id}`));
+    assert.ok(agyPaths.includes(`GET /admin/agy/bill-exports/${id}/results`));
+  }
+  assert.ok(agyPaths.includes('GET /admin/agy/bill-exports/2/download'));
+  console.log('AGY exports passed for both administrator roles, Raw and Cache, Excel filenames, Chinese and English, and narrow layouts.');
   assert.deepEqual(unexpected, [], 'No recent-export lookup or unexpected API requests');
   assert.deepEqual(errors, []);
   console.log('Bill export UI passed: unlimited selection across pages, All includes unfiltered/unloaded users, Clear preserves search, 132-user export, failed/late loads preserve selection, bilingual desktop/touch row and All/Clear controls, keyboard controls, locked generation, legacy DTO compatibility, immutable snapshots, hierarchy scope, source permissions and responsive menus.');

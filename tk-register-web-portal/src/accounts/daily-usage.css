@@ -27,6 +27,8 @@
 .daily-summary { margin: 20px 0; }
 .daily-summary strong { font-size: clamp(20px, 1.8vw, 28px); }
 .daily-data-notice { background: #f7f9fc; border-left: 2px solid #a5bad5; color: #647b97; font-size: 12px; line-height: 1.7; padding: 12px 14px; margin: 18px 0; }
+.daily-data-notice summary { cursor: pointer; }
+.daily-data-notice time { display: inline-block; margin: 6px 12px 0 0; }
 .daily-chart-panel { margin-top: 22px; padding: 22px 22px 18px; border: 1px solid var(--border); border-radius: 9px; }
 .daily-compact .daily-chart-panel { border: 0; padding: 0; }
 .daily-metric-tabs { display: flex; flex-wrap: wrap; width: fit-content; margin-bottom: 18px; }

@@ -133,3 +133,26 @@ func TestStoredUsageExcludesAmbiguousOwnershipFromTotal(t *testing.T) {
 		}
 	}
 }
+
+func TestStoredUsageIncludesWarnedDaysAndReviewsOncePerAccount(t *testing.T) {
+	a := Account{LocalAccountID: "1", Username: "parent", Account: "same@example.com", PlatformAccountID: "32501"}
+	b := Account{LocalAccountID: "2", Username: "child", Account: a.Account, PlatformAccountID: "32502"}
+	row := DailyRow{Model: "one", CostCNY: "1.15", InputTokens: "1", OutputTokens: "2", CacheReadTokens: "3", CacheWriteTokens: "4"}
+	other := row
+	other.Model = "two"
+	report, err := StoredUsageReport([]Account{a, b, a}, []StoredUsageRow{
+		{LocalAccountID: "1", UsageDate: "2026-11-20", EmailMismatch: true, DailyRow: row},
+		{LocalAccountID: "1", UsageDate: "2026-11-20", EmailMismatch: true, DailyRow: other},
+		{LocalAccountID: "1", UsageDate: "2026-11-21", DailyRow: row},
+		{LocalAccountID: "2", UsageDate: "2026-11-21", DailyRow: row},
+	})
+	if err != nil || report.TotalCNY != "4.60" || len(report.Details) != 3 || len(report.Review) != 1 || len(report.Summary) != 2 {
+		t.Fatalf("incorrect stored usage: %+v, %v", report, err)
+	}
+	s := report.Summary[0]
+	if s.Status != "needs_review" || s.AmountCNY == nil || *s.AmountCNY != "3.45" || s.RowCount != 2 || s.Reason != EmailMismatchReason ||
+		report.Details[0][5] != "2" || report.Details[0][9] != "2.30" || report.Review[0].Username != a.Username ||
+		report.Review[0].Reason != EmailMismatchReason || report.Summary[1].Status != "matched" || report.Details[2][0] != b.Username {
+		t.Fatalf("warning counted incorrectly: %+v", report)
+	}
+}

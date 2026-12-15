@@ -1,13 +1,15 @@
-import { t } from '../i18n';
+import { t, translateMessage } from '../i18n';
 import { AlertCircle, Check, ChevronDown, Download, FileSpreadsheet, LoaderCircle, Network, Search, Users, X } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { APIError, errorMessage, request } from '../api';
 import Select from '../submissions/Select';
+import OrganizationSelect from '../agy/OrganizationSelect';
+import type { Organization } from '../agy/types';
 import { dateTime, Empty } from '../submissions/shared';
 import { ErrorNotice, Loading } from '../ui';
 import { Pagination } from './shared';
 import type { AdminUser, Page } from './types';
-import { billExportUsers, sameBillExportUsers, toggleBillExportUser, beijingDate, billAmount, billSubmittedTime, exportDateError, exportRunning, offsetDate, type BillExportJob, type BillExportResults, type BillExportReview, type BillExportSummary, type BillExportUser, type BillExportView } from './bill-exports';
+import { billExportPath, billExportOrganization, billExportUsers, sameBillExportUsers, toggleBillExportUser, beijingDate, billAmount, billResultLabel, billSubmittedTime, exportDateError, exportRunning, offsetDate, type BillExportJob, type BillExportResults, type BillExportReview, type BillExportSource, type BillExportSummary, type BillExportUser, type BillExportView } from './bill-exports';
 import './bill-exports.css';
 
 function UsersPicker({ value, onChange, disabled, invalid }: {
@@ -112,22 +114,23 @@ function billSourceLabel(job: BillExportJob) {
 }
 
 function ExportResults({ job, view, onView }: { job: BillExportJob; view: BillExportView; onView: (view: BillExportView) => void }) {
+  const jobPath = billExportPath(billExportOrganization(job), job.id);
   const [result, setResult] = useState<BillExportResults | null>(null);
   const [resultView, setResultView] = useState(view);
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => { setPage(1); setResult(null); }, [view, job.id]);
+  useEffect(() => { setPage(1); setResult(null); }, [view, jobPath]);
   useEffect(() => {
     const controller = new AbortController();
     setBusy(true); setError(''); setResult(null);
-    request<BillExportResults>(`/admin/bill-exports/${encodeURIComponent(job.id)}/results?${new URLSearchParams({ view, page: String(page) })}`, { signal: controller.signal })
+    request<BillExportResults>(`${jobPath}/results?${new URLSearchParams({ view, page: String(page) })}`, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) { setResult(value); setResultView(view); } })
       .catch(cause => { if (!controller.signal.aborted) setError(errorMessage(cause)); })
       .finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();
-  }, [job.id, view, page, attempt]);
+  }, [jobPath, view, page, attempt]);
   function changeView(value: BillExportView) { setPage(1); onView(value); }
   function tabKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     const views = Object.keys(viewNames) as BillExportView[];
@@ -141,9 +144,9 @@ function ExportResults({ job, view, onView }: { job: BillExportJob; view: BillEx
       <ErrorNotice>{error}</ErrorNotice>
       {busy || (result !== null && resultView !== view) ? <Loading label={t('Loading {{name}}…', { name: t(viewNames[view]).toLowerCase() })} /> : error ? <button type='button' className='button secondary bill-result-retry' onClick={() => setAttempt(v => v + 1)}>{t("Try again")}</button> : result && <>
         {!result.items.length ? <Empty title={view === 'review' ? t("No accounts need review") : t("No bill records")}>{view === 'review' ? t("This export contains no accounts flagged for review.") : t("No bill rows are available for these accounts and dates.")}</Empty> : <div className='admin-table-wrap bill-table-wrap'>
-          {view === 'summary' ? <table className='admin-table bill-summary-table'><caption className='sr-only'>{t("Selected accounts and their owners’ billing summary")}</caption><thead><tr><th scope='col'>{t("Username")}</th><th scope='col'>{t("Account / plan")}</th><th scope='col'>{t("Platform ID")}</th><th scope='col' title={t("Latest submission time when this export was requested, in Beijing time")}>{t("Submitted")}</th><th scope='col'>{t("Bill rows")}</th><th scope='col'>{t("Amount (CNY)")}</th><th scope='col'>{t("Result")}</th></tr></thead><tbody>{(result.items as BillExportSummary[]).map((item, index) => <tr key={`${item.account}-${index}`}><td data-label={t("Username")} className='bill-username'>{item.username || '—'}</td><td className='admin-primary-cell' data-label={t("Account / plan")}><span className='bill-account-email'>{item.account}</span><span className='admin-cell-note'>{item.plan}</span></td><td data-label={t("Platform ID")}>{item.platform_account_id || '—'}</td><td data-label={t("Submitted (Beijing)")} className='bill-submitted-time'>{billSubmittedTime(item.latest_submitted_at)}</td><td data-label={t("Bill rows")} className='bill-number'>{item.row_count}</td><td data-label={t("Amount (CNY)")} className='bill-number bill-amount'>{billAmount(item.amount_cny)}</td><td data-label={t("Result")}><span className={`bill-result-label ${item.status === 'needs_review' ? 'is-review' : item.status === 'matched' ? 'is-matched' : ''}`}>{item.status === 'matched' ? t("Matched") : item.status === 'no_bills' ? t("No bill rows") : t("Needs review")}</span>{item.reason && <span className='admin-cell-note'>{item.reason}</span>}</td></tr>)}</tbody></table>
+          {view === 'summary' ? <table className='admin-table bill-summary-table'><caption className='sr-only'>{t("Selected accounts and their owners’ billing summary")}</caption><thead><tr><th scope='col'>{t("Username")}</th><th scope='col'>{t("Account / plan")}</th><th scope='col'>{t("Platform ID")}</th><th scope='col' title={t("Latest submission time when this export was requested, in Beijing time")}>{t("Submitted")}</th><th scope='col'>{t("Bill rows")}</th><th scope='col'>{t("Amount (CNY)")}</th><th scope='col'>{t("Result")}</th></tr></thead><tbody>{(result.items as BillExportSummary[]).map((item, index) => <tr key={`${item.account}-${index}`}><td data-label={t("Username")} className='bill-username'>{item.username || '—'}</td><td className='admin-primary-cell' data-label={t("Account / plan")}><span className='bill-account-email'>{item.account}</span><span className='admin-cell-note'>{item.plan}</span></td><td data-label={t("Platform ID")}>{item.platform_account_id || '—'}</td><td data-label={t("Submitted (Beijing)")} className='bill-submitted-time'>{billSubmittedTime(item.latest_submitted_at)}</td><td data-label={t("Bill rows")} className='bill-number'>{item.row_count}</td><td data-label={t("Amount (CNY)")} className='bill-number bill-amount'>{billAmount(item.amount_cny)}</td><td data-label={t("Result")}><span className={`bill-result-label ${item.status === 'needs_review' ? 'is-review' : item.status === 'matched' ? 'is-matched' : ''}`}>{t(billResultLabel(item))}</span>{item.reason && <span className='admin-cell-note'>{translateMessage(item.reason)}</span>}</td></tr>)}</tbody></table>
             : view === 'details' ? <table className='bill-details-table'><caption className='sr-only'>{t("Bill details for the selected accounts, in CNY")}</caption><thead><tr>{result.columns?.map((column, index) => <th scope='col' key={`${column}-${index}`}>{column}</th>)}</tr></thead><tbody>{(result.items as string[][]).map((row, index) => <tr key={index}>{row.map((cell, column) => <td key={column}>{cell || '—'}</td>)}</tr>)}</tbody></table>
-              : <table className='admin-table bill-review-table'><caption className='sr-only'>{t("Accounts requiring review before their bills can be matched")}</caption><thead><tr><th scope='col'>{t("Username")}</th><th scope='col'>{t("Account")}</th><th scope='col'>{t("Platform ID")}</th><th scope='col'>{t("Reason")}</th></tr></thead><tbody>{(result.items as BillExportReview[]).map((item, index) => <tr key={`${item.account}-${index}`}><td data-label={t("Username")} className='bill-username'>{item.username || '—'}</td><td className='admin-primary-cell' data-label={t("Account")}><span className='bill-account-email'>{item.account}</span></td><td data-label={t("Platform ID")}>{item.platform_account_id || '—'}</td><td data-label={t("Reason")}>{item.reason}</td></tr>)}</tbody></table>}
+              : <table className='admin-table bill-review-table'><caption className='sr-only'>{t("Accounts flagged for review")}</caption><thead><tr><th scope='col'>{t("Username")}</th><th scope='col'>{t("Account")}</th><th scope='col'>{t("Platform ID")}</th><th scope='col'>{t("Reason")}</th></tr></thead><tbody>{(result.items as BillExportReview[]).map((item, index) => <tr key={`${item.account}-${index}`}><td data-label={t("Username")} className='bill-username'>{item.username || '—'}</td><td className='admin-primary-cell' data-label={t("Account")}><span className='bill-account-email'>{item.account}</span></td><td data-label={t("Platform ID")}>{item.platform_account_id || '—'}</td><td data-label={t("Reason")}>{translateMessage(item.reason)}</td></tr>)}</tbody></table>}
         </div>}
         <Pagination data={result} noun={view === 'details' ? 'bill row' : 'account'} busy={busy} onPage={setPage} />
       </>}
@@ -157,7 +160,9 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
   const [start, setStart] = useState(offsetDate(today, -6));
   const [end, setEnd] = useState(today);
   const [includeSubUsers, setIncludeSubUsers] = useState(false);
-  const [source, setSource] = useState<'raw' | 'cache'>('raw');
+  const [organization, setOrganization] = useState<Organization>('claude');
+  const [sources, setSources] = useState<Record<Organization, BillExportSource>>({ claude: 'raw', agy: 'raw' });
+  const source = sources[organization];
   const [job, setJob] = useState<BillExportJob | null>(null);
   const [creating, setCreating] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -185,8 +190,12 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
     setPollError('');
     const poll = async () => {
       try {
-        const latest = await request<BillExportJob>(`/admin/bill-exports/${encodeURIComponent(id)}`, { signal: controller.signal });
+        const latest = await request<BillExportJob>(billExportPath(organization, id), { signal: controller.signal });
         if (controller.signal.aborted) return;
+        if (latest.id !== id || billExportOrganization(latest) !== organization) {
+          setPollError('The export does not match the selected organization.');
+          return;
+        }
         failures = 0; setPollError(''); setJob(latest);
         if (exportRunning(latest)) timer = window.setTimeout(poll, 2000);
       } catch (cause) {
@@ -198,8 +207,16 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
     };
     timer = window.setTimeout(poll, 1000);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [job?.id, running, pollAttempt]);
+  }, [job?.id, running, pollAttempt, organization]);
   function changed() { setError(''); setValidation(false); }
+  function changeOrganization(next: Organization) {
+    changed();
+    setOrganization(next);
+    setJob(null);
+    setView('summary');
+    setPollError('');
+    setDownloadError('');
+  }
   function shortcut(days: number, yesterday = false) {
     changed(); const last = yesterday ? offsetDate(today, -1) : today; setEnd(last); setStart(offsetDate(last, -(days - 1)));
   }
@@ -213,8 +230,13 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
     downloadingRequest.current?.abort(); setDownloading(false);
     const controller = new AbortController(); pending.current = controller;
     try {
-      const result = await request<BillExportJob>('/admin/bill-exports', { method: 'POST', body: { user_ids: users.map(user => user.id), start_date: start, end_date: end, include_sub_users: includeSubUsers, ...(isSuperAdmin ? { model_usage_source: source } : {}) }, signal: controller.signal });
+      const result = await request<BillExportJob>(billExportPath(organization), { method: 'POST', body: { user_ids: users.map(user => user.id), start_date: start, end_date: end, include_sub_users: includeSubUsers, ...(isSuperAdmin ? { model_usage_source: source } : {}) }, signal: controller.signal });
       if (controller.signal.aborted) return;
+      if (billExportOrganization(result) !== organization) {
+        setJob(null);
+        setError('The export does not match the selected organization.');
+        return;
+      }
       setJob(result); setView('summary'); setValidation(false); setPollError('');
     } catch (cause) { if (!controller.signal.aborted) setError(errorMessage(cause)); }
     finally { submitting.current = false; if (mounted.current) setCreating(false); }
@@ -223,7 +245,7 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
     if (!job || job.status !== 'completed' || downloading) return;
     const controller = new AbortController(); downloadingRequest.current = controller; setDownloading(true); setDownloadError('');
     try {
-      const response = await fetch(`/tk-register/api/admin/bill-exports/${encodeURIComponent(job.id)}/download`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
+      const response = await fetch(`/tk-register/api${billExportPath(billExportOrganization(job), job.id)}/download`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
         if (response.status === 401) window.dispatchEvent(new Event('tk-session-expired'));
@@ -242,7 +264,7 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
   const jobUsers = billExportUsers(job);
   const settingsChanged = !!job && (!sameBillExportUsers(users, jobUsers) || start !== job.start_date || end !== job.end_date || includeSubUsers !== !!job.include_sub_users || (isSuperAdmin && source !== job.model_usage_source));
   return <section className='bill-exports'>
-    <div className='section-heading bill-export-heading'><div><h2>{t("Claude bill exports")}</h2><p className='muted small'>{t("Export account bills for selected users and dates.")}</p></div><span className='bill-vendor'>TK Register 0</span></div>
+    <div className='section-heading bill-export-heading'><div><h2>{t(organization === 'agy' ? 'AGY bill exports' : 'Claude bill exports')}</h2><p className='muted small'>{t("Export account bills for selected users and dates.")}</p></div><span className='bill-vendor'>TK Register 0</span></div>
     <form className='panel bill-export-form' onSubmit={generate} noValidate>
       <div className='bill-export-fields'>
         <UsersPicker value={users} disabled={locked} invalid={validation && !users.length} onChange={value => { changed(); setUsers(value); }} />
@@ -252,23 +274,24 @@ export default function BillExports({ isSuperAdmin }: { isSuperAdmin: boolean })
       </div>
       <div className='bill-export-options'>
         <label className='switch bill-sub-users'><input id='bill-include-sub-users' type='checkbox' role='switch' checked={includeSubUsers} disabled={locked} aria-labelledby='bill-include-sub-users-label' aria-describedby='bill-include-sub-users-help' onChange={event => { changed(); setIncludeSubUsers(event.target.checked); }} /><span><strong id='bill-include-sub-users-label'>{t("Include all sub-users")}</strong><small id='bill-include-sub-users-help'>{t("Include every level of sub-users under each selected user.")}</small></span></label>
-        {isSuperAdmin && <div className='bill-source-picker'><Select id='bill-export-source' label={t("Data source")} value={source} disabled={locked} options={[{ value: 'raw', label: t('Raw') }, { value: 'cache', label: t('Cache') }]} onChange={value => { changed(); setSource(value === 'cache' ? 'cache' : 'raw'); }} /></div>}
+        <OrganizationSelect id='bill-export-organization' value={organization} disabled={locked || downloading} onChange={changeOrganization} />
+        {isSuperAdmin && <div className='bill-source-picker'><Select id='bill-export-source' label={t("Data source")} value={source} disabled={locked} options={[{ value: 'raw', label: t('Raw') }, { value: 'cache', label: t('Cache') }]} onChange={value => { changed(); setSources(previous => ({ ...previous, [organization]: value === 'cache' ? 'cache' : 'raw' })); }} /></div>}
       </div>
       <div className='bill-date-options'><p id='bill-date-help'>{t("Beijing time · Up to 60 days, including both dates.")}</p></div>
       <ErrorNotice>{error}</ErrorNotice>
       <div className='bill-form-footer'><p>{t(includeSubUsers ? '{{count}} selected {{users}} and all their sub-users.' : '{{count}} selected {{users}} only.', { count: users.length, users: t(users.length === 1 ? 'user' : 'users') })}<br />{t("Each account is counted once.")}</p><button type='submit' className='button primary' disabled={locked}>{creating || running ? <LoaderCircle className='spin' aria-hidden='true' /> : <FileSpreadsheet aria-hidden='true' />}{creating ? t("Creating export…") : running ? t("Export in progress") : t("Generate export")}</button></div>
     </form>
     {job ? <section className='panel bill-export-result' aria-label={t("Bill export")}>
-      <div className='bill-result-heading'><div><div className='bill-result-title'><h2>{jobUsers.length === 1 ? jobUsers[0].email : t('{{count}} users', { count: jobUsers.length })}</h2><span className={`bill-job-status is-${job.status}`}>{job.status === 'completed' ? <Check aria-hidden='true' /> : job.status === 'failed' || job.status === 'expired' ? <AlertCircle aria-hidden='true' /> : <LoaderCircle className='spin' aria-hidden='true' />}{t(phaseNames[job.status] || job.status)}</span></div>{jobUsers.length > 1 && <p className='bill-result-users'>{jobUsers.map(user => user.email).join(' · ')}</p>}<p className='muted small'>{job.start_date} – {job.end_date} {t("· Beijing time")}{billSourceLabel(job)}{job.finished_at ? t(' · Generated {{time}}', { time: dateTime(job.finished_at) }) : ''}</p><p className='bill-result-scope'><Network aria-hidden='true' />{job.include_sub_users ? t("Includes all sub-users") : jobUsers.length === 1 ? t("Selected user only") : t("Selected users only")}</p>{job.status === 'completed' && <p className='bill-download-expiry'>{job.expires_at ? t('Available until {{time}}', { time: dateTime(job.expires_at) }) : t("Downloads are available for 7 days.")}</p>}</div>{job.status === 'completed' && <button type='button' className='button secondary' onClick={download} disabled={downloading}>{downloading ? <LoaderCircle className='spin' aria-hidden='true' /> : <Download aria-hidden='true' />}{downloading ? t("Downloading…") : t("Download Excel")}</button>}</div>
+      <div className='bill-result-heading'><div><div className='bill-result-title'><h2>{jobUsers.length === 1 ? jobUsers[0].email : t('{{count}} users', { count: jobUsers.length })}</h2><span className={`bill-job-status is-${job.status}`}>{job.status === 'completed' ? <Check aria-hidden='true' /> : job.status === 'failed' || job.status === 'expired' ? <AlertCircle aria-hidden='true' /> : <LoaderCircle className='spin' aria-hidden='true' />}{t(phaseNames[job.status] || job.status)}</span></div>{jobUsers.length > 1 && <p className='bill-result-users'>{jobUsers.map(user => user.email).join(' · ')}</p>}<p className='muted small'>{billExportOrganization(job) === 'agy' ? 'AGY' : 'Claude'} · {job.start_date} – {job.end_date} {t("· Beijing time")}{billSourceLabel(job)}{job.finished_at ? t(' · Generated {{time}}', { time: dateTime(job.finished_at) }) : ''}</p><p className='bill-result-scope'><Network aria-hidden='true' />{job.include_sub_users ? t("Includes all sub-users") : jobUsers.length === 1 ? t("Selected user only") : t("Selected users only")}</p>{job.status === 'completed' && <p className='bill-download-expiry'>{job.expires_at ? t('Available until {{time}}', { time: dateTime(job.expires_at) }) : t("Downloads are available for 7 days.")}</p>}</div>{job.status === 'completed' && <button type='button' className='button secondary' onClick={download} disabled={downloading}>{downloading ? <LoaderCircle className='spin' aria-hidden='true' /> : <Download aria-hidden='true' />}{downloading ? t("Downloading…") : t("Download Excel")}</button>}</div>
       {settingsChanged && <p className='bill-settings-changed' role='status'>{t("Settings changed. Generate a new export to apply them.")}</p>}
       {downloadError && <div className='bill-result-notice'><ErrorNotice>{downloadError}</ErrorNotice></div>}
       {running ? <div className='bill-export-progress' role='status'><ol>{['queued', 'fetching', 'filtering'].map((phase, index) => { const current = ['queued', 'fetching', 'filtering'].indexOf(job.status); return <li className={index < current ? 'is-complete' : index === current ? 'is-current' : ''} key={phase}><span>{index < current ? <Check aria-hidden='true' /> : index + 1}</span>{t(phaseNames[phase])}</li>; })}</ol><p>{job.status === 'queued' ? t("Your export is queued.") : job.status === 'fetching' ? t("Reading bills for the selected dates.") : t("Matching the selected accounts and preparing the Excel file.")}</p><p className='muted small'>{t("Keep this page open until the export is ready to download.")}</p>{pollError && <div className='bill-poll-error'><ErrorNotice>{pollError}</ErrorNotice><button type='button' className='button secondary' onClick={() => setPollAttempt(v => v + 1)}>{t("Check status")}</button></div>}</div>
         : job.status === 'failed' || job.status === 'expired' ? <div className='bill-export-failed'><AlertCircle aria-hidden='true' /><div><h3>{job.status === 'expired' ? t("This export has expired") : t("Export could not be generated")}</h3><p>{job.status === 'expired' ? t("Export files are available for 7 days. Generate a new export to download these bills again.") : job.error || t("The bills could not be retrieved. Please try again.")}</p>{job.status === 'failed' && <p className='muted small'>{t("Review the message, then generate a new export.")}</p>}</div></div>
           : <>
             <div className='bill-export-metrics'><div><span>{t("Selected accounts")}</span><strong>{job.account_count}</strong></div><div><span>{t("Accounts with bills")}</span><strong>{job.matched_account_count}</strong></div><div><span>{t("Bill rows")}</span><strong>{job.row_count}</strong></div><div className='bill-total'><span>{t("Period total · CNY")}</span><strong>{billAmount(job.total_cny)}</strong></div></div>
-            {!!job.review_account_count && <div className='bill-review-notice'><AlertCircle aria-hidden='true' /><p>{job.review_account_count} {job.review_account_count === 1 ? t("account needs") : t("accounts need")} {t("review. Unmatched amounts are not included in the total.")}</p><button type='button' onClick={() => setView('review')}>{t("View accounts")}</button></div>}
-            <ExportResults key={job.id} job={job} view={view} onView={setView} />
+            {!!job.review_account_count && <div className='bill-review-notice'><AlertCircle aria-hidden='true' /><p>{t(job.review_account_count === 1 ? "1 account needs review." : "{{count}} accounts need review.", { count: job.review_account_count })} {t("The total includes flagged amounts shown in the summary. A dash means the account was excluded.")}</p><button type='button' onClick={() => setView('review')}>{t("View accounts")}</button></div>}
+            <ExportResults key={billExportPath(billExportOrganization(job), job.id)} job={job} view={view} onView={setView} />
           </>}
-    </section> : <div className='panel bill-export-empty'><FileSpreadsheet aria-hidden='true' /><h3>{t("Prepare a Claude bill export")}</h3><p>{t("Choose users and dates to see account totals, bill details, and any accounts that need review.")}</p></div>}
+    </section> : <div className='panel bill-export-empty'><FileSpreadsheet aria-hidden='true' /><h3>{t(organization === 'agy' ? 'Prepare an AGY bill export' : 'Prepare a Claude bill export')}</h3><p>{t("Choose users and dates to see account totals, bill details, and any accounts that need review.")}</p></div>}
   </section>;
 }

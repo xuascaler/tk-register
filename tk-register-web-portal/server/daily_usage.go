@@ -127,7 +127,7 @@ func (a *app) processDailyUsage(parent context.Context) error {
 	}
 	review := 0
 	for _, result := range results {
-		if result.Error != "" {
+		if result.Error != "" || result.EmailMismatch {
 			review++
 		}
 		if err = a.store.SaveDailyUsageAccount(ctx, *job, result, time.Now().UTC()); errors.Is(err, core.ErrNotFound) {

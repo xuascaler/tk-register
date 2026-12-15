@@ -85,7 +85,14 @@ func TestAGYDailyWorkerStoresIndependentDayAndRetainsCooldown(t *testing.T) {
 			if err := a.store.DB.Model(&core.AGYSyncedAccount{}).Where("id = ?", account.ID).Update("platform_account_id", "41169").Error; err != nil {
 				t.Fatal(err)
 			}
-			fake := &fakeAGYBillExporter{raw: agyDailyTestWorkbook(t, account.Account)}
+			if err := a.redis.Set(ctx, redisPrefix+"bill-export:lease", "claude", time.Minute).Err(); err != nil {
+				t.Fatal(err)
+			}
+			fake := &fakeAGYBillExporter{raw: agyDailyTestWorkbook(t, account.Account), beforeReturn: func() {
+				if a.redis.Exists(ctx, agyBillExportLeaseKey).Val() != 1 || a.redis.Get(ctx, redisPrefix+"bill-export:lease").Val() != "claude" {
+					t.Fatal("wrong daily download gate")
+				}
+			}}
 			if limited {
 				fake.err = &supplier.Error{Code: supplier.CodeRateLimited, RetryAfterSeconds: 300, Stage: "bill_export", Deferred: true}
 			}
@@ -118,7 +125,7 @@ func TestAGYDailyWorkerStoresIndependentDayAndRetainsCooldown(t *testing.T) {
 					t.Fatal("AGY wrote Claude billing tables", err, count)
 				}
 			}
-			if a.redis.Exists(ctx, redisPrefix+"bill-export:lease").Val() != 0 {
+			if a.redis.Exists(ctx, agyBillExportLeaseKey).Val() != 0 {
 				t.Fatal("export lease was not released")
 			}
 		})
@@ -134,7 +141,7 @@ func TestAGYDailyBusyExportGateDefersWithoutAttempt(t *testing.T) {
 	}
 	fake := &fakeAGYBillExporter{raw: agyDailyTestWorkbook(t, account.Account)}
 	a.agyBillExporter = fake
-	if err := a.redis.Set(ctx, redisPrefix+"bill-export:lease", "other-owner", time.Minute).Err(); err != nil {
+	if err := a.redis.Set(ctx, agyBillExportLeaseKey, "other-owner", time.Minute).Err(); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.processAGYDailyUsage(ctx); !errors.Is(err, errAGYDailyExportBusy) {
@@ -147,7 +154,7 @@ func TestAGYDailyBusyExportGateDefersWithoutAttempt(t *testing.T) {
 	if job.Attempts != 0 || job.Status != "queued" || job.LeaseToken != "" || fake.calls != 0 {
 		t.Fatal("busy download consumed work", job, fake.calls)
 	}
-	if a.redis.Get(ctx, redisPrefix+"bill-export:lease").Val() != "other-owner" {
+	if a.redis.Get(ctx, agyBillExportLeaseKey).Val() != "other-owner" {
 		t.Fatal("released another export's lease")
 	}
 	if agyDailyUsageDelay(errAGYDailyExportBusy) != time.Second || agyDailyUsageDelay(nil) != 30*time.Second {

@@ -5,7 +5,7 @@ export type DailyMetric = 'cost_usd' | 'input_tokens' | 'output_tokens' | 'cache
 export const dailyMetrics: Record<DailyMetric, string> = { cost_usd: 'Cost', input_tokens: 'Input tokens', output_tokens: 'Output tokens', cache_read_tokens: 'Cache read', cache_write_tokens: 'Cache write' };
 export type DailyRow = { date: string; model: string; input_tokens: string; output_tokens: string; cache_read_tokens: string; cache_write_tokens: string; cost_cny: string; cost_usd: number };
 export type DailyTotal = Omit<DailyRow, 'model'>;
-export type DailyDay = { date: string; status: 'complete' | 'stale' | 'missing' | 'failed' | 'pending'; collected_at: string | null; error?: string };
+export type DailyDay = { date: string; status: 'complete' | 'stale' | 'missing' | 'failed' | 'pending'; collected_at: string | null; email_mismatch?: boolean; error?: string };
 export type ModelUsageLedger = {
   total_cost_usd?: number | null;
   total_cost_days?: number;

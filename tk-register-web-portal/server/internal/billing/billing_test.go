@@ -2,12 +2,14 @@ package billing
 
 import (
 	"bytes"
-	"github.com/xuri/excelize/v2"
+	"encoding/json"
 	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/xuri/excelize/v2"
 )
 
 func source(t *testing.T, rows ...[]string) []byte {
@@ -50,21 +52,84 @@ func TestFilterExcludesOtherUsersAndGrandTotals(t *testing.T) {
 		}
 	}
 }
-func TestMissingIDsAndMappingConflictsAreNotZero(t *testing.T) {
-	r, e := Filter(source(t, bill("wrong@example.com", "15001", "5"), bill("changed@example.com", "15003", "6")), []Account{{Account: "one@example.com", PlatformAccountID: "15001"}, {Account: "missing@example.com"}, {Account: "changed@example.com", PlatformAccountID: "15002"}, {Account: "empty@example.com", PlatformAccountID: "999"}})
+func TestInvalidIDsAreBlockedAndSameEmailCannotClaimAnotherID(t *testing.T) {
+	r, e := Filter(source(t, bill("changed@example.com", "15003", "6")), []Account{
+		{Account: "missing@example.com"},
+		{Account: "invalid@example.com", PlatformAccountID: "0"},
+		{Account: "changed@example.com", PlatformAccountID: "15002"},
+		{Account: "empty@example.com", PlatformAccountID: "999"},
+	})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(r.Review) != 3 || len(r.Details) != 0 || r.TotalCNY != "0.00" {
+	if len(r.Review) != 2 || len(r.Details) != 0 || r.TotalCNY != "0.00" {
 		t.Fatalf("bad conflicts %+v", r)
 	}
-	for _, s := range r.Summary[:3] {
+	for _, s := range r.Summary[:2] {
 		if s.AmountCNY != nil || s.Status != "needs_review" {
 			t.Fatal("conflict became zero")
 		}
 	}
-	if r.Summary[3].Status != "no_bills" || *r.Summary[3].AmountCNY != "0.00" {
-		t.Fatal("no bills not distinguished")
+	for _, s := range r.Summary[2:] {
+		if s.Status != "no_bills" || s.AmountCNY == nil || *s.AmountCNY != "0.00" {
+			t.Fatal("no bills not distinguished", s)
+		}
+	}
+}
+
+func TestFilterUsesOnlyPlatformIDAndIncludesMismatchedEmailsOnce(t *testing.T) {
+	const email = "shared@example.com"
+	const other = "private@example.com"
+	a := Account{LocalAccountID: "1", Username: "alice", Account: email, PlatformAccountID: "15001"}
+	b := Account{LocalAccountID: "2", Username: "bob", Account: email, PlatformAccountID: "15002"}
+	r, err := Filter(source(t,
+		bill(email, "15001", "1.25"),
+		bill(email, "999", "1000"),
+		bill(" SHARED@example.com ", "15002", "3.50"),
+		bill(other, "15001", "2.75"),
+		bill("", "15001", "0.25"),
+	), []Account{a, b, a})
+	if err != nil || len(r.Review) != 1 || len(r.Summary) != 2 || len(r.Details) != 4 || r.TotalCNY != "7.75" {
+		t.Fatalf("incorrect matching or total: %+v, %v", r, err)
+	}
+	s := r.Summary[0]
+	if s.Status != "needs_review" || s.RowCount != 3 || s.AmountCNY == nil || *s.AmountCNY != "4.25" || s.Reason != EmailMismatchReason ||
+		r.Review[0].Reason != EmailMismatchReason || r.Review[0].Username != a.Username || r.Review[0].Account != email ||
+		r.Summary[1].Status != "matched" || r.Details[1][0] != b.Username || r.Details[2][0] != a.Username || r.Details[3][1] != email {
+		t.Fatalf("wrong warning or local identity: %+v", r)
+	}
+	if data, err := json.Marshal(r); err != nil || bytes.Contains(data, []byte(other)) || bytes.Contains(data, []byte("private remark")) {
+		t.Fatal("unexpected supplier content in report", err)
+	}
+	data, err := Workbook(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	for _, check := range []struct{ sheet, cell, want string }{
+		{"Account summary", "G7", "4.25"}, {"Account summary", "H7", "needs_review"}, {"Account summary", "G10", "7.75"},
+		{"Bill details", "B9", email}, {"Bill details", "J9", "2.75"},
+		{"Needs review", "B7", email}, {"Needs review", "D7", EmailMismatchReason}, {"Needs review", "B8", ""},
+	} {
+		if got, err := f.GetCellValue(check.sheet, check.cell); err != nil || got != check.want {
+			t.Errorf("%s!%s = %q, want %q, err=%v", check.sheet, check.cell, got, check.want, err)
+		}
+	}
+}
+
+func TestFilterValidatesRowsDespiteEmailMismatch(t *testing.T) {
+	a := Account{Account: "one@example.com", PlatformAccountID: "15001"}
+	for col, bad := range map[int]string{1: "0", 2: "", 3: "-1", 4: "NaN", 5: "0.5", 6: "-1", 7: "NaN"} {
+		row := bill("other@example.com", "15001", "5")
+		row[col] = bad
+		r, err := Filter(source(t, bill(a.Account, a.PlatformAccountID, "1"), row), []Account{a})
+		if err != ErrFormat || len(r.Details) != 0 {
+			t.Fatalf("invalid column %d returned partial report: %+v, %v", col, r, err)
+		}
 	}
 }
 func TestMoneyExactAndWorkbookLiteralText(t *testing.T) {

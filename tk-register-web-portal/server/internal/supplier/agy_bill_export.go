@@ -17,9 +17,18 @@ const maxAGYBillExportBytes = 16 << 20
 // the same encrypted session cache, but a separate export cooldown; a bill 429
 // must never invalidate an otherwise valid login.
 func (c *Client) ExportAGYBills(ctx context.Context, username, password, startDate, endDate string) ([]byte, error) {
+	if startDate != endDate {
+		return nil, safeError(CodeContractMismatch)
+	}
+	return c.ExportAGYBillRange(ctx, username, password, startDate, endDate)
+}
+
+// ExportAGYBillRange requests one aggregate workbook for an administrator's
+// inclusive date range. The daily collector still requires a single date.
+func (c *Client) ExportAGYBillRange(ctx context.Context, username, password, startDate, endDate string) ([]byte, error) {
 	start, e1 := time.Parse("2006-01-02", startDate)
 	end, e2 := time.Parse("2006-01-02", endDate)
-	if e1 != nil || e2 != nil || !end.Equal(start) {
+	if e1 != nil || e2 != nil || end.Before(start) || end.Sub(start) > 59*24*time.Hour {
 		return nil, safeError(CodeContractMismatch)
 	}
 	s := c.newSession()

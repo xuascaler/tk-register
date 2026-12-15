@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { billExportUsers, sameBillExportUsers, toggleBillExportUser, beijingDate, billAmount, billSubmittedTime, exportDateError, offsetDate } from '../src/admin/bill-exports.ts';
+import { billExportPath, billExportOrganization, billExportUsers, sameBillExportUsers, toggleBillExportUser, beijingDate, billAmount, billResultLabel, billSubmittedTime, exportDateError, offsetDate } from '../src/admin/bill-exports.ts';
+
+test('Claude and AGY route exports independently even with identical job IDs', () => {
+  assert.equal(billExportPath('claude'), '/admin/bill-exports');
+  assert.equal(billExportPath('agy'), '/admin/agy/bill-exports');
+  assert.equal(billExportPath(billExportOrganization({}), '7'), '/admin/bill-exports/7');
+  assert.equal(billExportPath(billExportOrganization({ organization: 'agy' }), '7'), '/admin/agy/bill-exports/7');
+  assert.equal(billExportPath('agy', 'a/b'), '/admin/agy/bill-exports/a%2Fb');
+});
+
+test('flagged accounts with a billed amount remain included, even for zero cost', () => {
+  assert.equal(billResultLabel({ status: 'needs_review', amount_cny: '100.00' }), 'Included · needs review');
+  assert.equal(billResultLabel({ status: 'needs_review', amount_cny: '0' }), 'Included · needs review');
+  assert.equal(billResultLabel({ status: 'needs_review', amount_cny: null }), 'Excluded · needs review');
+  assert.equal(billResultLabel({ status: 'matched', amount_cny: '100' }), 'Matched');
+  assert.equal(billResultLabel({ status: 'no_bills', amount_cny: null }), 'No bill rows');
+});
 
 test('bill export dates use the Beijing day even before UTC midnight', () => {
   assert.equal(beijingDate(new Date('2026-11-11T16:01:00Z')), '2026-11-12');

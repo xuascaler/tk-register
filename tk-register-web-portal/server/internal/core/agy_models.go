@@ -77,7 +77,7 @@ func (s *Store) EnsureAGYSchema(ctx context.Context) error {
 	if err := s.migrateAGYEditSyncJob(ctx); err != nil {
 		return err
 	}
-	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYAccountAuthJSONAudit{}, &AGYAccountProxyURLAudit{}, &AGYAccountEditAudit{}, &AGYAccountUsageDay{}, &AGYAccountDailyUsage{}, &AGYDailyUsageJob{}, &AGYOverviewSummary{}, &AGYOverviewDailySummary{}, &AGYOverviewRefreshRequest{}); err != nil {
+	if err := s.DB.WithContext(ctx).AutoMigrate(&AGYSubmission{}, &AGYProtocolExecution{}, &AGYSyncedAccount{}, &AGYAccountSnapshot{}, &AGYAccountPostSubmitSyncJob{}, &AGYAccountSyncState{}, &AGYAccountAuthJSONAudit{}, &AGYAccountProxyURLAudit{}, &AGYAccountEditAudit{}, &AGYAccountUsageDay{}, &AGYAccountDailyUsage{}, &AGYDailyUsageJob{}, &AGYOverviewSummary{}, &AGYOverviewDailySummary{}, &AGYOverviewRefreshRequest{}, &AGYBillExportJob{}, &AGYBillExportUser{}, &AGYBillExportAccount{}); err != nil {
 		return err
 	}
 	if err := s.initializeAGYOverviewJobs(ctx); err != nil {

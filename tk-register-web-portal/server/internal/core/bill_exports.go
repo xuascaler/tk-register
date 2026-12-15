@@ -46,6 +46,7 @@ type BillExportJob struct {
 	AccountCount        int        `gorm:"not null"`
 	MatchedAccountCount int        `gorm:"not null;default:0"`
 	ReviewAccountCount  int        `gorm:"not null;default:0"`
+	IncludedReviewCount int        `gorm:"not null;default:0"`
 	RowCount            int        `gorm:"not null;default:0"`
 	TotalCNY            string     `gorm:"size:80;not null;default:''"`
 	Currency            string     `gorm:"size:8;not null"`
@@ -97,6 +98,7 @@ type BillExportAccount struct {
 type BillExportResult struct {
 	MatchedAccountCount int
 	ReviewAccountCount  int
+	IncludedReviewCount int
 	RowCount            int
 	TotalCNY            string
 	ReportJSON          string
@@ -332,7 +334,7 @@ func (s *Store) ModifiedBillExportRows(ctx context.Context, jobID uint64) ([]bil
 		Joins("JOIN account_usage_days d ON d.account_id=a.local_account_id AND d.identity_key=a.identity_key AND d.usage_date BETWEEN j.start_date AND j.end_date AND d.last_success_at IS NOT NULL").
 		Joins("JOIN account_daily_usages_modifiled u ON u.day_id=d.id").
 		Where("j.id=? AND j.usage_source=?", jobID, "modified").
-		Select("a.local_account_id, d.usage_date, u.model, u.cost_cny, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens").
+		Select("a.local_account_id, d.usage_date, d.email_mismatch, u.model, u.cost_cny, u.input_tokens, u.output_tokens, u.cache_read_tokens, u.cache_write_tokens").
 		Order("a.id, d.usage_date, u.model").Limit(billing.MaxRows + 1).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -403,12 +405,24 @@ func (s *Store) FailBillExport(ctx context.Context, id uint64, token, code, mess
 	}
 	return billExportClaimResult(s.billExportClaim(ctx, id, token).Updates(map[string]any{"status": "failed", "error_code": code, "error_message": safeBillExportError(message), "finished_at": now.UTC(), "lease_token": "", "lease_until": nil, "report_json": "", "artifact": nil}))
 }
-func (s *Store) CompleteBillExport(ctx context.Context, id uint64, token string, result BillExportResult, now time.Time) error {
+
+func (result BillExportResult) validate() error {
 	missingTotal := result.TotalCNY == "" && (result.MatchedAccountCount != 0 || result.RowCount != 0)
-	if len(result.ReportJSON) > MaxBillExportReportBytes || len(result.Artifact) > MaxBillExportArtifactBytes || !json.Valid([]byte(result.ReportJSON)) || len(result.Artifact) < 4 || string(result.Artifact[:2]) != "PK" || result.MatchedAccountCount < 0 || result.ReviewAccountCount < 0 || result.RowCount < 0 || missingTotal || len(result.TotalCNY) > 80 {
+	invalidOverlap := result.IncludedReviewCount < 0 || result.IncludedReviewCount > result.MatchedAccountCount ||
+		result.IncludedReviewCount > result.ReviewAccountCount
+	if len(result.ReportJSON) > MaxBillExportReportBytes || len(result.Artifact) > MaxBillExportArtifactBytes ||
+		!json.Valid([]byte(result.ReportJSON)) || len(result.Artifact) < 4 || string(result.Artifact[:2]) != "PK" ||
+		invalidOverlap || result.RowCount < 0 || missingTotal || len(result.TotalCNY) > 80 {
 		return validationErrorf("Export result is invalid or too large.")
 	}
-	return billExportClaimResult(s.billExportClaim(ctx, id, token).Updates(map[string]any{"status": "completed", "matched_account_count": result.MatchedAccountCount, "review_account_count": result.ReviewAccountCount, "row_count": result.RowCount, "total_cny": result.TotalCNY, "report_json": result.ReportJSON, "artifact": result.Artifact, "finished_at": now.UTC(), "expires_at": now.UTC().Add(BillExportRetention), "error_code": "", "error_message": "", "lease_token": "", "lease_until": nil}))
+	return nil
+}
+
+func (s *Store) CompleteBillExport(ctx context.Context, id uint64, token string, result BillExportResult, now time.Time) error {
+	if err := result.validate(); err != nil {
+		return err
+	}
+	return billExportClaimResult(s.billExportClaim(ctx, id, token).Updates(map[string]any{"status": "completed", "matched_account_count": result.MatchedAccountCount, "review_account_count": result.ReviewAccountCount, "included_review_count": result.IncludedReviewCount, "row_count": result.RowCount, "total_cny": result.TotalCNY, "report_json": result.ReportJSON, "artifact": result.Artifact, "finished_at": now.UTC(), "expires_at": now.UTC().Add(BillExportRetention), "error_code": "", "error_message": "", "lease_token": "", "lease_until": nil}))
 }
 func safeBillExportError(value string) string {
 	value = strings.TrimSpace(value)

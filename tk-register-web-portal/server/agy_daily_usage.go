@@ -60,8 +60,7 @@ func (a *app) agyDailyUsageData(w http.ResponseWriter, r *http.Request, id uint6
 
 var errAGYDailyExportBusy = errors.New("AGY daily usage export lease is busy")
 
-// This loop is started exclusively by the separate AGY process. Only login,
-// cooldown state and the supplier export gate are shared with other workers.
+// AGY shares its supplier download gate with AGY Raw admin exports.
 func (a *app) processAGYDailyUsage(parent context.Context) error {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Minute)
 	defer cancel()
@@ -112,7 +111,7 @@ func (a *app) processAGYDailyUsage(parent context.Context) error {
 	}
 	// No work means no export lock. A busy gate returns this job to the queue
 	// without consuming an attempt; the durable job lease fences later writes.
-	const key = redisPrefix + "bill-export:lease"
+	const key = agyBillExportLeaseKey
 	locked, err := a.redis.SetNX(ctx, key, token, core.BillExportLeaseDuration).Result()
 	if err != nil {
 		return deferJob("The supplier export coordination is temporarily unavailable.", err)
@@ -140,7 +139,7 @@ func (a *app) processAGYDailyUsage(parent context.Context) error {
 	}
 	review := 0
 	for _, result := range results {
-		if result.Error != "" {
+		if result.Error != "" || result.EmailMismatch {
 			review++
 		}
 		err = a.store.SaveAGYDailyUsageAccount(ctx, *job, result, time.Now().UTC())

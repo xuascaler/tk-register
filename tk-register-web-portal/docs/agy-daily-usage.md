@@ -8,7 +8,7 @@ states, using its own summaries and background work.
 ## Collection and isolation
 
 The `agy-account-sync` process runs AGY status collection, its independent
-daily bill loop and AGY Overview summary generation. The web process owns
+daily bill loop, administrator bill exports and AGY Overview summary generation. The web process owns
 migrations and serves saved results.
 AGY daily collection becomes due at **03:30 Asia/Shanghai** for the previous day;
 Claude retains its 03:00 schedule. The loop checks durable work every 30 seconds
@@ -17,8 +17,9 @@ and recovers the latest seven due dates. Opening a page never queues collection.
 `internal/supplier/agy_bill_export.go` downloads one complete day with
 `start_ds=end_ds` from the supplier website's `/bill/claude-export` route, which
 also contains AGY rows. The downloader and `internal/agybilling` XLSX parser are
-independent of Claude's downloader/parser. Login sessions, supplier export
-cooldowns and the Redis `bill-export:lease` coordination gate are shared.
+independent of Claude's downloader/parser. Login sessions and supplier export
+cooldowns are shared. AGY daily collection and AGY Raw administrator exports
+use the Redis `agy-bill-export:lease` gate. Claude retains `bill-export:lease`.
 
 The AGY job lease and shared download lease last **20 minutes**. The job is
 claimed before attempting the download gate. A busy gate returns it to the queue
@@ -29,17 +30,56 @@ ID, and normalized email. A replaced or expired worker cannot write results or
 finish a newer claim. The whole attempt still has a three-minute context timeout;
 individual exports have a sixty-second request timeout.
 
+## Administrator bill exports
+
+In **Config → Bill exports**, select **AGY**, one or more users and up to
+60 inclusive Beijing calendar days. Including sub-users selects all descendants.
+Each account appears once, with its actual owner's email. Super administrators
+can choose Raw (default) or Cache. Other administrators always use Cache and
+cannot view Raw jobs, results or downloads.
+
+- **Raw** requests a single upstream workbook for the selected range. The worker
+  matches rows by unique platform account ID and excludes unrelated rows.
+  The upstream file is never saved.
+- **Cache** aggregates saved model rows from successful AGY account-days for the
+  selected dates and identities. Missing rows stay absent. This mode never
+  downloads data, takes a download lease or applies Claude usage adjustments.
+
+Use `/tk-register/api/admin/agy/bill-exports` for creation (POST) and recent
+exports (GET). GET `/{id}`, `/{id}/results?view=summary|details|review&page=1`
+and `/{id}/download` access the status, preview and filtered Excel workbook.
+The user picker uses the shared `/tk-register/api/admin/bill-exports/users` route.
+
+The web process records jobs, selected users and account snapshots in
+`agy_bill_export_jobs`, `agy_bill_export_users` and `agy_bill_export_accounts`.
+An independent loop in `agy-account-sync` claims due jobs every two seconds.
+A 20-minute database lease guards publication. Raw downloads release the
+AGY Redis lease before processing the workbook. Both sources use CNY yuan.
+Preview and Excel downloads expire seven days after completion. Hourly cleanup
+removes expired payloads and preserves job metadata and selections.
+
 ## Storage
 
 - `agy_daily_usage_jobs`: one vendor/date job, scheduling, attempts, lease, errors,
   account/review counts and completion time.
 - `agy_account_usage_days`: one account/identity/date, successful collection time,
-  last attempt and safe account mapping/collection error.
+  last attempt, mapping or collection error, and an `email_mismatch` flag on the
+  first successful bill.
 - `agy_account_daily_usages`: per-model input/output/cache-read/cache-write Token
   counts and `cost_cny`, linked to an account-day.
 
-The platform account ID and normalized email identify a bill. A Submit Return ID
-is not a billing identifier. Package changes preserve the existing account
+A unique platform account ID identifies a bill. The worker ignores rows for
+other IDs even when they share the same email. A missing or invalid local ID,
+or one shared by multiple local accounts, blocks assignment of supplier rows.
+A Submit Return ID cannot replace the platform account ID.
+
+An empty or different supplier email after trimming and case normalization
+sets `email_mismatch: true` on an otherwise complete day. The full amount and
+token counts are included. Raw and Cache exports use the local email and flag
+the account once in **Needs review**. The summary counts each account once,
+including those that have both a bill and a warning.
+
+Package changes preserve the existing account
 identity and previous daily bills. An identity change excludes previous-life
 records from current queries. Mapping conflicts affect only those accounts.
 

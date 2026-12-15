@@ -49,9 +49,10 @@
 .bill-user-chip button:hover:not(:disabled) { background: #dde9f9; }
 .bill-user-chip svg { width: 13px; height: 13px; }
 .bill-users-clear { border: 0; background: transparent; color: #607c9e; font-size: 12px; padding: 6px 0; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
-.bill-export-options { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-top: 18px; }
-.bill-source-picker { flex: 0 0 220px; min-width: 0; }
-.bill-source-picker .tk-select > label { font-size: 13px; font-weight: 500; }
+.bill-export-options { display: grid; grid-template-columns: minmax(0,1.6fr) repeat(2,minmax(145px,1fr)); align-items: center; gap: 20px; margin-top: 18px; }
+.bill-export-options .organization-select { margin: 0; width: 100%; }
+.bill-export-options .organization-select:last-child { grid-column: 3; }
+.bill-source-picker { min-width: 0; }
 .bill-exports .bill-sub-users { align-items: flex-start; max-width: 100%; }
 .bill-exports .bill-sub-users input { flex-shrink: 0; margin-top: 1px; }
 .bill-exports .bill-sub-users > span { font-family: inherit; color: #40546b; min-width: 0; }
@@ -95,13 +96,13 @@
 .bill-result-tabs > button { font-size: 13px; padding-top: 12px; padding-bottom: 14px; }
 .bill-result-tabs .bill-review-count { background: #fbf2dd; color: #9a742f; }
 .bill-table-wrap { min-height: 100px; }
-.bill-exports .bill-summary-table th:first-child { width: 18%; }
-.bill-exports .bill-summary-table th:nth-child(2) { width: 23%; }
+.bill-exports .bill-summary-table th:first-child { width: 17%; }
+.bill-exports .bill-summary-table th:nth-child(2) { width: 21%; }
 .bill-exports .bill-summary-table th:nth-child(3) { width: 10%; }
-.bill-exports .bill-summary-table th:nth-child(4) { width: 17%; }
+.bill-exports .bill-summary-table th:nth-child(4) { width: 16%; }
 .bill-exports .bill-summary-table th:nth-child(5) { width: 8%; text-align: right; }
-.bill-exports .bill-summary-table th:nth-child(6) { width: 12%; text-align: right; }
-.bill-exports .bill-summary-table th:nth-child(7) { width: 12%; }
+.bill-exports .bill-summary-table th:nth-child(6) { width: 11%; text-align: right; }
+.bill-exports .bill-summary-table th:nth-child(7) { width: 17%; }
 .bill-username { overflow-wrap: anywhere; }
 .bill-submitted-time { font-variant-numeric: tabular-nums; }
 .bill-exports .admin-table th { padding-top: 13px; padding-bottom: 13px; }
@@ -159,8 +160,8 @@
   .bill-user-chip button { width: 30px; height: 30px; }
   .bill-user-menu-footer > button { min-height: 40px; }
   .bill-users-clear { padding-top: 0; }
-  .bill-export-options { align-items: stretch; flex-direction: column; gap: 16px; }
-  .bill-source-picker { flex-basis: auto; width: 100%; }
+  .bill-export-options { grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .bill-export-options .organization-select:last-child { grid-column: auto; }
   .bill-export-heading { flex-wrap: wrap; }
   .bill-export-form { padding: 20px 18px; }
   .bill-export-fields { gap: 12px; }

@@ -9,6 +9,7 @@ import (
 type StoredUsageRow struct {
 	LocalAccountID string
 	UsageDate      string
+	EmailMismatch  bool
 	DailyRow
 }
 
@@ -20,8 +21,9 @@ func StoredUsageReport(accounts []Account, rows []StoredUsageRow) (Report, error
 	if len(rows) > MaxRows {
 		return out, ErrFormat
 	}
-	accounts, _, _, conflicts := selectAccounts(accounts, false)
+	accounts, _, conflicts := selectAccounts(accounts, false)
 	byAccount := make(map[string]map[string]*DailyRow, len(accounts))
+	emailMismatch := make(map[string]bool)
 	for _, account := range accounts {
 		byAccount[account.LocalAccountID] = make(map[string]*DailyRow)
 	}
@@ -29,6 +31,9 @@ func StoredUsageReport(accounts []Account, rows []StoredUsageRow) (Report, error
 		models, ok := byAccount[row.LocalAccountID]
 		if !ok || row.Model == "" {
 			return out, ErrFormat
+		}
+		if row.EmailMismatch {
+			emailMismatch[row.LocalAccountID] = true
 		}
 		value := models[row.Model]
 		if value == nil {
@@ -46,8 +51,7 @@ func StoredUsageReport(accounts []Account, rows []StoredUsageRow) (Report, error
 			continue
 		}
 		if reason := conflicts[i]; reason != "" {
-			out.Summary = append(out.Summary, Summary{Username: account.Username, Account: account.Account, PlatformAccountID: account.PlatformAccountID, LatestSubmittedAt: account.LatestSubmittedAt, Plan: account.Plan, Status: "needs_review", Reason: reason})
-			out.Review = append(out.Review, Review{Username: account.Username, Account: account.Account, PlatformAccountID: account.PlatformAccountID, Reason: reason})
+			out.addSummary(account, 0, nil, reason, false)
 			continue
 		}
 		names := make([]string, 0, len(models))
@@ -62,8 +66,7 @@ func StoredUsageReport(accounts []Account, rows []StoredUsageRow) (Report, error
 			subtotal.Add(subtotal, value)
 			out.Details = append(out.Details, []string{account.Username, account.Account, account.PlatformAccountID, submittedTime(account.LatestSubmittedAt), name, row.InputTokens, row.OutputTokens, row.CacheReadTokens, row.CacheWriteTokens, row.CostCNY})
 		}
-		cost := amount(subtotal)
-		out.Summary = append(out.Summary, Summary{Username: account.Username, Account: account.Account, PlatformAccountID: account.PlatformAccountID, LatestSubmittedAt: account.LatestSubmittedAt, Plan: account.Plan, RowCount: len(models), AmountCNY: &cost, Status: "matched"})
+		out.addSummary(account, len(models), subtotal, "", emailMismatch[account.LocalAccountID])
 		grandTotal.Add(grandTotal, subtotal)
 	}
 	if len(out.Details) > 0 {

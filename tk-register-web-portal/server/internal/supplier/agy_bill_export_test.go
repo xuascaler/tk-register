@@ -41,6 +41,33 @@ func TestAGYBillExportUsesSingleDayWebsiteWorkbookAndReadRetry(t *testing.T) {
 	}
 }
 
+func TestAGYBillExportRangeRequestsOneWorkbook(t *testing.T) {
+	f := &supplierFixture{t: t}
+	client := f.client()
+	original := client.transport
+	requests := 0
+	client.transport = roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != apiPrefix+"/bill/claude-export" {
+			return original.RoundTrip(req)
+		}
+		requests++
+		q := req.URL.Query()
+		if req.Method != http.MethodGet || q.Get("start_ds") != "20260101" || q.Get("end_ds") != "20260301" || req.Header.Get("Authorization") == "" {
+			t.Fatal("incorrect AGY range request")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("PK\x03\x04test"))}, nil
+	})
+	for _, end := range []string{"2025-12-31", "2026-02-29", "2026-03-02"} {
+		if _, err := client.ExportAGYBillRange(context.Background(), "supplier-user", "private-password-中文", "2026-01-01", end); err == nil || f.logins != 0 {
+			t.Fatal("invalid range reached supplier", end)
+		}
+	}
+	b, err := client.ExportAGYBillRange(context.Background(), "supplier-user", "private-password-中文", "2026-01-01", "2026-03-01")
+	if err != nil || len(b) != 8 || requests != 1 || f.logins != 1 {
+		t.Fatalf("range request failed: %v, requests=%d logins=%d", err, requests, f.logins)
+	}
+}
+
 func TestAGYBillExportSharesCooldownWithoutInvalidatingLogin(t *testing.T) {
 	mr := miniredis.RunT(t)
 	r := redis.NewClient(&redis.Options{Addr: mr.Addr()})

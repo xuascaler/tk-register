@@ -52,11 +52,18 @@ The startup migration creates the following daily billing tables.
 | `account_daily_fable_ratios` | Fable share assigned on the first successful collection | Primary key day_id → account_usage_days.id |
 | `account_daily_usages_modifiled` | Allocated model costs and scaled token counters | UNIQUE(day_id, model), day_id → account_usage_days.id |
 
-Rows are matched with the saved platform account ID **and** exact normalized
-account email. Submission/remote IDs are not substituted for platform IDs.
-Missing IDs, conflicting local identities, or mismatched supplier emails are
-reported as unavailable, never as zero. An identity change during collection
-cannot attach data to a replacement account lifetime.
+Only a unique saved platform account ID assigns supplier rows to an account.
+Rows for another ID are ignored even when the email matches. A missing or
+invalid local platform ID, or one shared by several local accounts, makes
+the affected bill unavailable. Submission IDs cannot replace platform IDs.
+An identity change during collection cannot attach data to a replacement account.
+
+If the supplier email is blank or differs from the local email after trimming
+and case normalization, the worker records `account_usage_days.email_mismatch`
+alongside the first successful bill. All charges and token counts still enter
+the raw and allocated data. The daily view shows `email_mismatch: true` for
+affected days with available data. The export summary and **Needs review** show
+the warning once per account. The supplier email is never copied to the report.
 
 Duplicate model lines are summed with exact integer/rational arithmetic. Token
 counters are stored and returned as decimal strings; CNY amounts are stored as

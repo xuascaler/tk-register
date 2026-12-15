@@ -25,6 +25,7 @@ type AGYAccountUsageDay struct {
 	IdentityKey   string `gorm:"size:64;not null;uniqueIndex:idx_agy_daily_account_date,priority:2"`
 	UsageDate     string `gorm:"size:10;not null;uniqueIndex:idx_agy_daily_account_date,priority:3"`
 	LastSuccessAt *time.Time
+	EmailMismatch bool      `gorm:"not null;default:false"`
 	LastAttemptAt time.Time `gorm:"not null"`
 	LastError     string    `gorm:"size:255;not null"`
 }
@@ -250,6 +251,7 @@ func (s *Store) SaveAGYDailyUsageAccount(ctx context.Context, job AGYDailyUsageJ
 				}
 			}
 			updates["last_success_at"] = now
+			updates["email_mismatch"] = result.EmailMismatch
 		}
 		return tx.Model(&day).Updates(updates).Error
 	})
@@ -270,10 +272,11 @@ type AGYDailyUsageRowDTO struct {
 	CostUSD float64 `json:"cost_usd"`
 }
 type AGYDailyUsageDayDTO struct {
-	Date        string     `json:"date"`
-	Status      string     `json:"status"`
-	CollectedAt *time.Time `json:"collected_at"`
-	Error       string     `json:"error,omitempty"`
+	Date          string     `json:"date"`
+	Status        string     `json:"status"`
+	CollectedAt   *time.Time `json:"collected_at"`
+	EmailMismatch bool       `json:"email_mismatch,omitempty"`
+	Error         string     `json:"error,omitempty"`
 }
 type AGYDailyUsageDTO struct {
 	UsageBillTotals
@@ -368,6 +371,7 @@ func (s *Store) readAGYAccountDailyUsage(ctx context.Context, id uint64, start, 
 			day.Collected = 1
 			item.Status = "complete"
 			item.CollectedAt = d.LastSuccessAt
+			item.EmailMismatch = d.EmailMismatch
 		}
 		coverage = append(coverage, day)
 		if d.LastError != "" {

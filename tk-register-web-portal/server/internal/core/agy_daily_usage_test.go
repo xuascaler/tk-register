@@ -121,6 +121,8 @@ func TestAGYDailyUsageExactValuesRetryZeroAndIsolation(t *testing.T) {
 	}
 	result := agyDailyResult(account)
 	for i := 0; i < 2; i++ {
+		// The warning belongs to the first successful bill, even after a clean retry.
+		result.EmailMismatch = i == 0
 		if err := s.SaveAGYDailyUsageAccount(ctx, *job, result, now); err != nil {
 			t.Fatal(err)
 		}
@@ -139,13 +141,13 @@ func TestAGYDailyUsageExactValuesRetryZeroAndIsolation(t *testing.T) {
 			t.Fatal("AGY touched Claude billing tables", model, count, err)
 		}
 	}
-	result.Error = "The AGY bill email does not match this account."
+	result.Error = "Multiple local accounts share this platform account ID."
 	result.Rows = nil
 	if err = s.SaveAGYDailyUsageAccount(ctx, *job, result, now.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	out, err = s.AGYAccountDailyUsage(ctx, account.ID, date, date)
-	if err != nil || out.Days[0].Status != "stale" || len(out.Rows) != 1 || out.TotalCostUSD == nil || *out.TotalCostUSD != 10 {
+	if err != nil || !out.Days[0].EmailMismatch || out.Days[0].Status != "stale" || len(out.Rows) != 1 || out.TotalCostUSD == nil || *out.TotalCostUSD != 10 {
 		t.Fatal("failure erased successful bill", out, err)
 	}
 	result.Error = ""
@@ -153,7 +155,7 @@ func TestAGYDailyUsageExactValuesRetryZeroAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err = s.AGYAccountDailyUsage(ctx, account.ID, date, date)
-	if err != nil || out.Days[0].Status != "complete" || len(out.Rows) != 1 {
+	if err != nil || !out.Days[0].EmailMismatch || out.Days[0].Status != "complete" || len(out.Rows) != 1 {
 		t.Fatal("later empty bill revised successful day", out, err)
 	}
 	if err = s.CompleteAGYDailyUsage(ctx, *job, 1, 0, now.Add(3*time.Second)); err != nil {

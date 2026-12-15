@@ -31,6 +31,7 @@ type mailer interface {
 }
 type app struct {
 	billExporter                       billExporter
+	agyBillRangeExporter               agyBillRangeExporter
 	agyBillExporter                    agyBillExporter
 	accountRestorer                    core.AccountRestorer
 	store                              *core.Store
