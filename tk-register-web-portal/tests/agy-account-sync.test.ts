@@ -43,6 +43,20 @@ test('manual AGY sync waits for one POST result and returns the updated account 
   assert.deepEqual(calls, [{ path: '/agy/accounts/8/sync', method: 'POST', signal }]);
 });
 
+test('AGY reason lookup warning retains the successful sync and translates at display time', async () => {
+  const message = 'Account data updated, but the supplier reason could not be retrieved.';
+  const result = await syncAgyAccount('/agy/accounts', '8', new AbortController().signal, (async () => ({ account, message })) as typeof request);
+  assert.equal(result.account, account);
+  assert.equal(result.account.last_error, '');
+  assert.equal(result.message, message);
+  try {
+    setLanguage('zh-CN');
+    assert.equal(localizedAgySyncMessage(result.message), '账号数据已更新，但未能获取上游最新的错误原因。');
+    setLanguage('en-US');
+    assert.equal(localizedAgySyncMessage(result.message), message);
+  } finally { setLanguage('en-US'); }
+});
+
 test('admin sync preserves authentication, identity, busy and cooldown errors without retrying', async () => {
   for (const error of [
     new APIError('Session expired', 401),

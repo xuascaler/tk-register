@@ -374,6 +374,20 @@ func (s *Store) RecordAGYAccountSnapshotWithInterval(ctx context.Context, id uin
 		if account.PlatformAccountID != nil && values.PlatformAccountID != nil && *account.PlatformAccountID != *values.PlatformAccountID {
 			return ErrAccountIdentityChanged
 		}
+		// Scheduled reads omit the reason. Carry a completed lookup (including
+		// an explicit empty result) only across identical consecutive states.
+		if values.UpstreamErrorMessage == nil && values.UpstreamStatusRaw != nil && values.AccountStatus != nil && *values.AccountStatus != "active" {
+			var previous AGYAccountSnapshot
+			err := tx.Select("account_status", "upstream_status_raw", "upstream_error_message").
+				Where("account_id = ? AND identity_key = ? AND collected_at <= ?", id, identity, at).
+				Order("collected_at DESC, id DESC").First(&previous).Error
+			if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+			if previous.AccountStatus != nil && *previous.AccountStatus == *values.AccountStatus && previous.UpstreamStatusRaw != nil && *previous.UpstreamStatusRaw == *values.UpstreamStatusRaw {
+				values.UpstreamErrorMessage = previous.UpstreamErrorMessage
+			}
+		}
 		snap := AGYAccountSnapshot{AccountID: id, IdentityKey: identity, SnapshotDate: at.In(loc).Format("2006-01-02"), CollectedAt: at, DataSource: "website", Plan: plan, AccountSnapshotValues: values}
 		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&snap)
 		if result.Error != nil {

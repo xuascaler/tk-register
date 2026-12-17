@@ -1,4 +1,5 @@
 export const agyAccountMessages: Record<string, string> = {
+  'Account data updated, but the supplier reason could not be retrieved.': '账号数据已更新，但未能获取上游最新的错误原因。',
   'Specific date': '指定日期',
   'No bill is available for {{date}}. Account statuses reflect the latest saved data.': '{{date}} 暂无账单，账号状态显示最近一次同步的结果。',
   'Show AGY model costs and model-level usage on personal account pages. Management views always retain model details.': '在个人账号页面显示 AGY 模型费用与分模型用量。管理页面始终保留模型明细。',

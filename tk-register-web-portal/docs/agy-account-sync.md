@@ -80,8 +80,8 @@ snapshot. See [AGY account editing](agy-account-edit.md).
 Only account submission uses `/supplier-account/api/openapi/agy/accounts`.
 Synchronization reads the supplier website account endpoint with
 `provider=agy&account_type=2`, using the existing website login configuration.
-The AGY collection module does not invoke Claude status-reason/mutation routes
-or OpenAPI status, realtime metrics or billing endpoints.
+The AGY collector uses read-only website endpoints. The supplier serves AGY
+status details through the same reason endpoints it uses for Claude.
 
 Scheduled collection reads a bounded paginated inventory. Explicit manual sync
 and post-submit/post-edit work use targeted reads. A failed inventory may retain only
@@ -109,6 +109,37 @@ remains zero. Charts directly plot cumulative observations, split on missing
 values, counter resets and long collection gaps, and preserve raw observations
 when reducing the chart to a bounded number of points.
 
+## Supplier error reasons
+
+Scheduled and post-write reads save account status and usage without waiting
+for a reason. The AGY worker checks for missing reasons on the latest successful
+observation. It uses the verified website row ID in the following GET requests
+under `/supplier-account/api/supplier/accounts/{supplier_record_id}`.
+
+| Saved status | Endpoint |
+| --- | --- |
+| `login_failed`, `bound_failed`, `banned`, `offline` | `/claude-status-reason` |
+| `sync_failed` | `/check-fail-reason` |
+
+The worker uses a cached website session, honors supplier cooldowns and
+yields to active or imminent AGY collection. Its Redis lease (45 seconds),
+cursor and one-minute retry keys use the independent `agy-account-reasons:`
+namespace. A round takes up to 25 seconds and considers up to 20 accounts.
+Reads are serialized with a one-second gap and an eight-second timeout.
+The next round starts ten seconds after the previous one finishes.
+
+Before writing, TK rechecks the account binding, snapshot and status under
+the account lock. Only `agy_account_snapshots.upstream_error_message` changes.
+A null value means the reason has yet to be collected. An empty string means
+the supplier returned no reason. Both empty and non-empty results carry over
+while the account identity and exact status remain unchanged. Recovery or a
+status change stops that inheritance. Historical observations are preserved.
+
+Manual sync refreshes a supported reason even if a previous result exists.
+If only that read fails, TK keeps the updated account data, retains any
+same-state reason, and includes a warning in `data.message` for the caller.
+The status popover displays saved data without requesting the supplier.
+
 ## Session-authenticated endpoints
 
 Use `/tk-register/api/agy/accounts` for member scope and
@@ -133,7 +164,5 @@ matching owners first. IDs in these routes are TK's local AGY account IDs.
   sanitized `job_id`, `account_id`, `status`, `message`, and `finished_at`.
   Pending/running status does not imply that the previous snapshot was refreshed.
 
-The aggregate Overview remains Coming soon. Detail Daily usage, the standalone
-Proxy URL action and the offline action remain disabled. Auth JSON updates are
-available; the separate [account editor](agy-account-edit.md) also supports
-metadata and permitted credential/proxy changes. AGY daily billing is not enabled.
+The separate [account editor](agy-account-edit.md) supports metadata and
+permitted credential and proxy changes.

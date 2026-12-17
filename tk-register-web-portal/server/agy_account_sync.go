@@ -337,7 +337,11 @@ func (a *app) runAGYAccountWorker(ctx context.Context) {
 			}
 		}
 	}
-	workers.Add(2)
+	workers.Add(3)
+	go func() {
+		defer workers.Done()
+		a.runAGYAccountReasons(ctx)
+	}()
 	go run("automatic account sync", a.processAGYPostSubmissionSync)
 	go run("scheduled account sync", a.processScheduledAGYAccountSync)
 	workers.Wait()

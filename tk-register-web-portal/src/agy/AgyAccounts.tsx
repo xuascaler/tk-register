@@ -31,9 +31,11 @@ function AccountStatus({ account }: { account: SyncedAccount }) {
   const label = statusLabel(status);
   const className = `usage-status ${statusTone(status)}`;
   if (!status || status === 'active') return <span className={className}>{label}</span>;
+  const reason = account.snapshot.upstream_error_message?.trim();
   return <ErrorPopover label={label} title={t('Supplier status · {{label}}', { label })} className={className}
-    message={account.snapshot.upstream_error_message || t('This is the supplier account status, separate from whether TK Register collected the data successfully.')}
-    detail={account.snapshot.upstream_status_raw ? supplierStatusDetail(account.snapshot.upstream_status_raw) : undefined} />;
+    message={reason || (reason == null ? t('No supplier error details have been collected yet.') : t('The supplier did not provide an additional reason.'))}
+    detail={account.snapshot.upstream_status_raw ? supplierStatusDetail(account.snapshot.upstream_status_raw) : undefined}
+    note={reason ? t('Last reported supplier reason. Manual Sync checks for an updated reason when available.') : t('This is the supplier account status, separate from whether TK Register collected the data successfully.')} />;
 }
 
 function UsageWindow({ value, label }: { value: number | null | undefined; label: string }) {
@@ -135,7 +137,7 @@ function AgyAccountList({ userID, admin, onOpen }: { userID: number; admin: bool
       const result = await syncAgyAccount(endpoint, account.id, controller.signal);
       if (controller.signal.aborted || revision.current !== version) return;
       setData(value => value && { ...value, items: value.items.map(row => row.id === account.id ? result.account : row) });
-      setFeedback(values => ({ ...values, [account.id]: { success: !result.account.last_error, message: result.account.last_error || 'Account data updated.' } }));
+      setFeedback(values => ({ ...values, [account.id]: { success: !result.account.last_error, message: result.account.last_error || result.message || '' } }));
     } catch (cause) {
       if (!controller.signal.aborted && revision.current === version) setFeedback(values => ({ ...values, [account.id]: { success: false, message: displayError(cause), retryAt: cause instanceof APIError && cause.retryAfter ? Date.now() + cause.retryAfter * 1000 : undefined } }));
     } finally {
@@ -169,7 +171,11 @@ function AgyAccountList({ userID, admin, onOpen }: { userID: number; admin: bool
             <td data-label={t('Total spent')} className='usage-total-cell'><strong className='usage-money'>{formatCost(account.snapshot?.cost_total_usd, 'USD')}</strong>{failure && account.snapshot && <span className='usage-small'>{t('Last known total')}</span>}</td>
             <td data-label={t('Submitted')}><SubmittedTime value={account.latest_submitted_at} /></td>
             <td data-label={t('Last updated')}><span className='usage-date'>{formatTime(account.last_success_at, undefined, true)}</span><div className='usage-row-feedback' aria-live='polite'>
-              {busy ? <span className='usage-row-sync'>{t('Updating account…')}</span> : failure ? <ErrorPopover label={t('Sync failed')} title={t('Account synchronization failed')} className='usage-sync-error' message={message} note={account.snapshot ? t('Showing the last successful data.') : t('No data has been collected yet.')} /> : result ? <span className='usage-row-success'>{t('Updated')}</span> : !account.snapshot ? <span className='usage-small'>{t(account.current_submission_id ? 'Awaiting first sync' : 'Awaiting acceptance')}</span> : null}
+              {busy ? <span className='usage-row-sync'>{t('Updating account…')}</span>
+                : failure ? <ErrorPopover label={t('Sync failed')} title={t('Account synchronization failed')} className='usage-sync-error' message={message} note={account.snapshot ? t('Showing the last successful data.') : t('No data has been collected yet.')} />
+                : result?.message ? <ErrorPopover label={t('Details unavailable')} title={t('Account updated')} className='usage-sync-error' message={message} />
+                : result ? <span className='usage-row-success'>{t('Updated')}</span>
+                : !account.snapshot ? <span className='usage-small'>{t(account.current_submission_id ? 'Awaiting first sync' : 'Awaiting acceptance')}</span> : null}
             </div></td>
             <td className='usage-sync-cell'><button type='button' className='button pale usage-sync-button' disabled={loading || loadedScope !== scope || syncingID !== null || !account.current_submission_id || remaining > 0} aria-label={t('Sync {{account}}', { account: account.account })} onClick={() => void sync(account)}><RefreshCw className={busy ? 'usage-spinning' : ''} aria-hidden='true' />{t(busy ? 'Updating…' : 'Sync')}</button>{remaining > 0 && <span className='usage-sync-cooldown'>{t('Try again in {{seconds}}s', { seconds: remaining })}</span>}</td>
           </tr>;
@@ -258,7 +264,7 @@ export function AgyAccountDetails({ id, userID, onBack, onSubmission, admin = fa
       setData(value => value && { ...value, account: result.account });
       const latest = await request<AccountDetails>(`${endpoint}/${encodeURIComponent(id)}?days=${days}`, { signal: controller.signal });
       if (controller.signal.aborted || revision.current !== version) return;
-      setData(latest); setNotice({ success: !result.account.last_error, message: result.account.last_error || 'Account data updated.' });
+      setData(latest); setNotice({ success: !result.account.last_error && !result.message, message: result.account.last_error || result.message || 'Account data updated.' });
     } catch (cause) {
       if (!controller.signal.aborted && revision.current === version) { setError(displayError(cause)); if (cause instanceof APIError && cause.retryAfter) setRetryAt(Date.now() + cause.retryAfter * 1000); }
     } finally { if (pending.current === controller) { pending.current = null; setSyncing(false); } }

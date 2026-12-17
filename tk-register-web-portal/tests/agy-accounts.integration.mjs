@@ -53,7 +53,26 @@ try {
     const hash = admin ? '#/account-pool/accounts' : '#/accounts';
     let syncCalls = 0, successes = 0, syncFailure = false, finishSync = null, dailyMode = 'full', dailyModelsEnabled = true;
     const syncFailureMessage = 'The supplier website timed out. Previously collected data is retained.';
-    const readAccount = () => ({ ...own, ...(successes ? { snapshot: { ...snapshot, id: String(1 + successes), cost_total: 72 * (1 + successes), cost_total_usd: 10 * (1 + successes), collected_at: '2026-12-10T01:10:00Z' }, last_success_at: '2026-12-10T01:10:00Z' } : {}), ...(syncFailure ? { last_error: syncFailureMessage } : {}) });
+    const reasonWarning = width < 600 ? 'Account data updated, but the supplier reason could not be retrieved.' : '';
+    const initialReason = reasonWarning ? 'Previously saved reason' : admin ? '' : null;
+    const currentReason = () => successes && !reasonWarning ? `Latest supplier reason ${successes}` : initialReason;
+    const readAccount = () => ({
+      ...own,
+      snapshot: {
+        ...snapshot, account_status: 'login_failed', upstream_status_raw: 'login_failed', upstream_error_message: currentReason(),
+        ...(successes ? { id: String(1 + successes), cost_total: 72 * (1 + successes), cost_total_usd: 10 * (1 + successes), collected_at: '2026-12-10T01:10:00Z' } : {}),
+      },
+      ...(successes ? { last_success_at: '2026-12-10T01:10:00Z' } : {}),
+      ...(syncFailure ? { last_error: syncFailureMessage } : {}),
+    });
+    async function checkReason() {
+      const reason = currentReason();
+      await page.getByRole('button', { name: 'Login failed details', exact: true }).click();
+      const popup = page.getByRole('dialog');
+      await expect(popup.locator('.account-error-message')).toHaveText(reason || (reason == null ? 'No supplier error details have been collected yet.' : 'The supplier did not provide an additional reason.'));
+      if (reason) await expect(popup).toContainText('Manual Sync checks for an updated reason');
+      await page.keyboard.press('Escape');
+    }
     const completeSync = async () => { await expect.poll(() => typeof finishSync).toBe('function'); finishSync(); };
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/*', async route => {
@@ -78,7 +97,7 @@ try {
         }
         if (syncCalls === 4) return route.fulfill({ status: 429, headers: { 'Retry-After': '60' }, contentType: 'application/json', body: JSON.stringify({ success: false, code: 'RATE_LIMITED', message: 'Please wait before syncing again.' }) });
         successes++; syncFailure = false;
-        return ok({ account: readAccount() });
+        return ok({ account: readAccount(), ...(reasonWarning ? { message: reasonWarning } : {}) });
       }
       if (path === `${admin ? '/admin' : ''}/agy/submissions/12`) return ok({ submission, executions: [] });
       if (path === (admin ? '/admin/synced-accounts' : '/accounts')) return ok({ items: [], total: 0, page: 1, page_size: 20 });
@@ -111,6 +130,7 @@ try {
     }
     await page.screenshot({ path: resolve(output, `${admin ? 'admin' : 'member'}-${width}-list.png`), fullPage: true });
     const firstRow = page.locator('.usage-accounts-table tbody tr').first();
+    await checkReason();
     const rowSync = page.getByRole('button', { name: `Sync ${own.account}`, exact: true });
     await rowSync.click();
     await expect(rowSync).toBeDisabled();
@@ -119,7 +139,13 @@ try {
     await expect(page.getByText('Sync queued', { exact: true })).toHaveCount(0);
     await expect(firstRow.locator('.usage-money')).toHaveText('10.00 $');
     await completeSync();
-    await expect(firstRow.getByText('Updated', { exact: true })).toBeVisible();
+    if (reasonWarning) {
+      await firstRow.getByText('Details unavailable', { exact: true }).click();
+      await expect(page.getByRole('dialog')).toContainText(reasonWarning);
+      await page.keyboard.press('Escape');
+      await expect(firstRow.getByText('Last known total', { exact: true })).toHaveCount(0);
+    } else await expect(firstRow.getByText('Updated', { exact: true })).toBeVisible();
+    await checkReason();
     await expect(firstRow.locator('.usage-money')).toHaveText('20.00 $');
     assert.equal(calls.filter(call => call.path === `${endpoint}/8`).length, 0, 'List sync must merge the POST response without loading account detail or polling');
     await page.getByRole('button', { name: own.account, exact: true }).click();
@@ -148,7 +174,8 @@ try {
     await expect(page.getByText('Updating account…', { exact: true })).toBeVisible();
     await expect(page.getByText('Account data updated.', { exact: true })).toHaveCount(0);
     await completeSync();
-    await expect(page.getByText('Account data updated.', { exact: true })).toBeVisible();
+    await expect(page.getByText(reasonWarning || 'Account data updated.', { exact: true })).toBeVisible();
+    await checkReason();
     await expect(page.locator('.usage-metrics > div').first().locator('strong')).toHaveText('30.00 $');
     assert.equal(syncCalls, 2);
     const detailReads = calls.filter(call => call.path === `${endpoint}/8`).length;

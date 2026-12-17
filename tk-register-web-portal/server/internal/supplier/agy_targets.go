@@ -44,12 +44,16 @@ func (c *Client) CollectAGYTargets(ctx context.Context, username, password strin
 			continue
 		}
 		targetCtx, targetCancel := context.WithTimeout(ctx, maxTargetDuration)
-		account, err := s.findAGYTarget(targetCtx, username, password, target, &nextRead)
-		targetCancel()
+		match, err := s.findAGYTarget(targetCtx, username, password, target, &nextRead)
 		results[i] = AccountResult{Target: target, Err: err}
 		if err == nil {
+			account := match.account
+			if targetCtx.Value(statusReasonsKey{}) == true {
+				account.UpstreamErrorMessage, results[i].ReasonError = s.agyStatusReason(targetCtx, username, password, match, &nextRead)
+			}
 			results[i].Account = &account
 		}
+		targetCancel()
 		seen[k] = results[i]
 	}
 	return results, nil
@@ -88,8 +92,46 @@ func (s *session) agyTargetRead(ctx context.Context, username, password, path st
 	return status, body, err
 }
 
-func (s *session) findAGYTarget(ctx context.Context, username, password string, target Target, nextRead *time.Time) (Account, error) {
-	var empty Account
+// Keep the matched row's credentials local to this read for redaction only.
+type agyTargetMatch struct {
+	account    Account
+	authConfig json.RawMessage
+}
+
+func (s *session) agyStatusReason(ctx context.Context, username, password string, match agyTargetMatch, nextRead *time.Time) (*string, error) {
+	if match.account.Status == nil {
+		return nil, nil
+	}
+	var suffix string
+	switch *match.account.Status {
+	case "sync_failed":
+		suffix = "/check-fail-reason"
+	case "login_failed", "bound_failed", "banned", "offline":
+		suffix = "/claude-status-reason"
+	default:
+		return nil, nil
+	}
+	// The supplier uses the same reason endpoints for AGY, keyed by website
+	// record ID. Share the target's session, request budget and deadline.
+	initialToken := s.token
+	status, body, err := s.agyTargetRead(ctx, username, password, apiPrefix+"/accounts/"+match.account.ID+suffix, nextRead)
+	if err != nil {
+		return nil, err
+	}
+	if err = readStatus(status); err != nil {
+		return nil, err
+	}
+	var config any
+	if nestedObject(match.authConfig, &config) != nil {
+		return nil, safeError(CodeContractMismatch)
+	}
+	// A reason response can follow a session refresh.
+	secrets := append([]string{password, initialToken, s.token}, secretLeaves(config, false)...)
+	return parseStatusReason(body, secrets...)
+}
+
+func (s *session) findAGYTarget(ctx context.Context, username, password string, target Target, nextRead *time.Time) (agyTargetMatch, error) {
+	var empty agyTargetMatch
 	email := strings.TrimSpace(target.Account)
 	if email == "" || len(email) > 512 || strings.ContainsAny(email, "\r\n\x00") {
 		return empty, safeError(CodeContractMismatch)
@@ -97,7 +139,8 @@ func (s *session) findAGYTarget(ctx context.Context, username, password string, 
 	if target.RecordID != "" && positiveID(json.RawMessage(strconv.Quote(target.RecordID))) != target.RecordID {
 		return empty, safeError(CodeContractMismatch)
 	}
-	var matches []Account
+	var match agyTargetMatch
+	matches := 0
 	seen := make(map[string]bool)
 	readCount, expectedTotal := int64(0), int64(-1)
 	for page := 1; page <= maxTargetSearchPages; page++ {
@@ -137,18 +180,19 @@ func (s *session) findAGYTarget(ctx context.Context, username, password string, 
 			seen[row.ID] = true
 			row.CollectedAt = at
 			if normalizeAccount(row.Account) == normalizeAccount(email) && (target.RecordID == "" || target.RecordID == row.ID) {
-				matches = append(matches, row)
+				matches++
+				match = agyTargetMatch{account: row, authConfig: raw.AuthConfig}
 			}
 		}
 		readCount += int64(len(rows))
 		if readCount == *total {
-			if len(matches) == 0 {
+			if matches == 0 {
 				return empty, authError(CodeAccountNotFound)
 			}
-			if len(matches) != 1 {
+			if matches != 1 {
 				return empty, authError(CodeAccountAmbiguous)
 			}
-			return matches[0], nil
+			return match, nil
 		}
 		if len(rows) == 0 {
 			return empty, safeError(CodeContractMismatch)

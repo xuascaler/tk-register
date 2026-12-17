@@ -57,7 +57,7 @@ func (a *app) syncAGYAccount(w http.ResponseWriter, r *http.Request, viewerID ui
 	defer a.releaseAGYLease(token)
 	selection := agySelection(target)
 	collection, stop := context.WithTimeout(ctx, 40*time.Second)
-	results, rowErr := a.agyCollector().CollectAGYTargets(collection, values.String("account_sync_website_username"), values.String("account_sync_website_password"), []supplier.Target{selection})
+	results, rowErr := a.agyCollector().CollectAGYTargets(supplier.WithStatusReasons(collection), values.String("account_sync_website_username"), values.String("account_sync_website_password"), []supplier.Target{selection})
 	stop()
 	var record *supplier.Account
 	if rowErr == nil {
@@ -109,5 +109,11 @@ func (a *app) syncAGYAccount(w http.ResponseWriter, r *http.Request, viewerID ui
 		vendorFailure(w, err)
 		return
 	}
-	ok(w, map[string]any{"account": account})
+	response := map[string]any{"account": account}
+	if results[0].ReasonError != nil {
+		// The account was saved successfully. This warning belongs only to the
+		// initiating browser and must not be persisted as an account sync error.
+		response["message"] = "Account data updated, but the supplier reason could not be retrieved."
+	}
+	ok(w, response)
 }

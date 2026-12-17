@@ -2,7 +2,7 @@ import { APIError, localizedError, request, type DisplayError } from '../api';
 import { t } from '../i18n';
 import type { SyncedAccount } from '../accounts/types';
 
-export type AgySyncResult = { account: SyncedAccount };
+export type AgySyncResult = { account: SyncedAccount; message?: string };
 
 // Saved failures have no APIError envelope. Recognize only the server's fixed
 // retry templates; keep arbitrary upstream detail intact, as Claude does.
